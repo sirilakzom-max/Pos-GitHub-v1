@@ -121,7 +121,7 @@ function build(c) {
     const s = { id: r.id, g: r.product_id, seq: r.seq, code: r.code, v: r.variant || "", bc: r.barcode || "", unit: r.base_unit, cost: +r.cost,
       stock: +r.stock, min: +r.min_stock, active: r.active !== false, name: g.name || "", gcode: g.code || "", img: g.image_url || "", imgKey: imgBase(g.image_url), units: us };
     Object.assign(s, POSProductSearch.haystack(s));   // s.t / s.tc / s.ix: search text, no-space text, ranking fields
-    s.isImp = /^สินค้า\s*imp\d+/i.test(s.name) || /^imp\d+/i.test(s.code);
+    s.isImp = /^สินค้า\s*imp\d+/i.test(s.name); // นับเฉพาะชื่อสำรอง 'สินค้า IMPxxxx' ไม่ดูรหัส เพราะสินค้าจริงบางตัวมีรหัส IMP
     const nk = (s.name + "|" + s.v).trim().toLowerCase();
     if (s.active) nameCount.set(nk, (nameCount.get(nk) || 0) + 1);   // archived items must not make an active item look duplicated
     if (us.length && s.active) { if (s.bc) BC.set(s.bc, { s, u: us[0] }); us.forEach(u => { if (u.bc) BC.set(u.bc, { s, u }); }); }
@@ -506,7 +506,8 @@ function pApply(prune) {
 }
 function pRow(s) {
   const stt = stockState(s), isSel = psel.has(s.id), u0 = s.units[0], extra = s.units.length > 1 ? s.units.length - 1 : 0;
-  const tags = (s.active === false ? '<span class="tag low">ปิดใช้งาน</span>' : "") + (s.isDup ? '<span class="tag low">ชื่อซ้ำ</span>' : "");
+  const splitBtn = canEdit && s.active !== false ? `<button type="button" class="tag" data-split="${s.id}" title="เพิ่มหน่วยย่อยสำหรับแบ่งขาย" style="cursor:pointer">แบ่งขาย${extra ? " (" + extra + ")" : ""}</button>` : "";
+  const tags = (s.active === false ? '<span class="tag low">ปิดใช้งาน</span>' : "") + (s.isDup ? '<span class="tag low">ชื่อซ้ำ</span>' : "") + splitBtn;
   const meta = `${esc(s.code)}${s.v ? " · " + esc(s.v) : ""}${s.active === false ? " · ปิดใช้งาน" : ""}`;
   const stockTxt = stt && s.active !== false ? `<span class="tag st-${stt.k}">${stt.t}</span>` : "";
   return `<div class="rw ${isSel ? "s" : ""}${curEdit === s.id ? " cur" : ""}${s.active === false ? " inactive" : ""}" data-id="${s.id}" role="row" tabindex="0" aria-selected="${isSel}"><input type="checkbox" data-k="${s.id}" ${isSel ? "checked" : ""} aria-label="เลือก ${esc(s.code)}"><span class="c-th">${rowThumb(s)}</span><span class="c-code">${POSProductSearch.highlight(s.code, PW, esc)}</span><span class="c-name"><b title="${esc(s.name)}">${POSProductSearch.highlight(s.name, PW, esc)}</b><span class="tags">${tags}</span></span><span class="c-var">${POSProductSearch.highlight(s.v, PW, esc) || '<span class="m">—</span>'}</span><span class="c-meta">${meta}</span><span class="c-price r"><b>${fmt(u0?.p || 0)}</b>${extra ? `<small>+${extra} หน่วย</small>` : `<small>/${esc(u0?.n || s.unit)}</small>`}</span><span class="c-stock r"><b class="${stt && stt.k !== "low" ? "low" : ""}">${nf(s.stock)}</b>${stockTxt || `<small>${esc(s.unit)}</small>`}</span></div>`;
@@ -629,6 +630,56 @@ $("#grouptools").addEventListener("click", e => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   ({ regroup: regroupPanel, alpha: alphaPanel, close: () => { $("#grouptools").style.display = "none"; } })[b.dataset.act]?.();
 });
+
+// ===== แบ่งขาย: เพิ่มหน่วยย่อย (เช่น เส้น → เมตร, กก. → ขีด) จากหน้าตารางสินค้า =====
+function splitDialog(id) {
+  const s = S.find(x => x.id === id); if (!s) return;
+  if (!canEdit) { toast("ไม่มีสิทธิ์แก้ไขสินค้า"); return; }
+  const base = s.units[0], bn = base ? base.n : s.unit, bp = base ? +base.p : 0, rd = v => +(+v).toFixed(6);
+  const bg = document.createElement("div"); bg.className = "dlg-bg"; bg.setAttribute("role", "dialog"); bg.setAttribute("aria-modal", "true");
+  const rowHtml = () => `<div class="sp-row" style="border-top:1px solid #8886;margin-top:10px;padding-top:6px"><label class="m sm">ชื่อหน่วยย่อย (เช่น เมตร, ขีด)</label><input class="sp-n" style="width:100%" autocomplete="off"><label class="m sm">ตัวคำนวณ: 1 ${esc(bn)} = กี่หน่วยย่อยนี้</label><input class="sp-x" type="number" min="0" step="any" inputmode="decimal" style="width:100%"><div class="m sm sp-calc">&nbsp;</div><label class="m sm">ราคาขายต่อ 1 หน่วยย่อย (บาท)</label><input class="sp-p" type="number" min="0" step="any" inputmode="decimal" style="width:100%"></div>`;
+  bg.innerHTML = `<form class="card dlg" style="max-height:90vh;overflow:auto"><h3>แบ่งขาย: ${esc(s.name)}${s.v ? " · " + esc(s.v) : ""}</h3><p class="m sm">หน่วยหลัก: <b>${esc(bn)}</b> ราคา ${fmt(bp)} บาท · หน่วยขายที่มีอยู่: ${s.units.map(u => esc(u.n) + " " + fmt(u.p)).join(" · ")}</p><div id="sp-rows">${rowHtml()}</div><div class="row" style="margin-top:10px"><button type="button" data-add="1">+ เพิ่มอีกหน่วย</button></div><div class="row" style="margin-top:12px"><button type="submit" class="pri">บันทึก</button><button type="button" data-x="1">ยกเลิก</button></div></form>`;
+  const recalc = row => {
+    const x = +row.querySelector(".sp-x").value, c = row.querySelector(".sp-calc"), p = row.querySelector(".sp-p"), n = row.querySelector(".sp-n").value.trim() || "หน่วยย่อย";
+    if (!(x > 0)) { c.innerHTML = "&nbsp;"; return; }
+    c.textContent = `ขาย 1 ${n} จะตัดสต็อก ${rd(1 / x)} ${bn}`;
+    if (!p.dataset.t && bp > 0) p.value = Math.ceil(bp / x * 1.1);   // ราคาแนะนำ = ราคาหลัก ÷ จำนวน + 10% (พิมพ์ทับได้)
+  };
+  bg.addEventListener("input", e => {
+    const row = e.target.closest(".sp-row"); if (!row) return;
+    if (e.target.classList.contains("sp-p")) e.target.dataset.t = "1"; else recalc(row);
+  });
+  bg.addEventListener("click", e => {
+    if (e.target === bg || e.target.dataset.x) { bg.remove(); return; }
+    if (e.target.dataset.add) { $("#sp-rows").insertAdjacentHTML("beforeend", rowHtml()); $("#sp-rows").lastElementChild.querySelector(".sp-n").focus(); }
+  });
+  bg.querySelector("form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const rows = [...bg.querySelectorAll(".sp-row")].map(r => ({ n: r.querySelector(".sp-n").value.trim(), x: +r.querySelector(".sp-x").value, ps: r.querySelector(".sp-p").value.trim() })).filter(r => r.n || r.x || r.ps);
+    if (!rows.length) { toast("กรอกหน่วยย่อยอย่างน้อย 1 รายการ"); return; }
+    const taken = new Set(s.units.map(u => u.n.toLowerCase()));
+    for (const r of rows) {
+      if (!r.n) { toast("ใส่ชื่อหน่วยย่อยให้ครบทุกแถว"); return; }
+      if (!(r.x > 0)) { toast(`ตัวคำนวณของ "${r.n}" ต้องมากกว่า 0`); return; }
+      r.p = r.ps === "" ? NaN : Number(r.ps);
+      if (!isFinite(r.p) || r.p < 0) { toast(`ราคาของ "${r.n}" ไม่ถูกต้อง`); return; }
+      r.ratio = rd(1 / r.x);
+      if (!(r.ratio > 0)) { toast(`ตัวคำนวณของ "${r.n}" ใหญ่เกินไป`); return; }
+      if (taken.has(r.n.toLowerCase())) { toast(`มีหน่วย "${r.n}" อยู่แล้ว`); return; }
+      taken.add(r.n.toLowerCase());
+    }
+    const btn = bg.querySelector('button[type="submit"]'); btn.disabled = true;
+    const errs = [];
+    for (const r of rows) {
+      const res = await POSApi.from("units").insert({ name: r.n, ratio: r.ratio, price: r.p, sku_id: s.id });
+      if (res.error) errs.push(`${r.n}: ${res.error.message}`);
+    }
+    bg.remove(); await load();
+    if (curEdit === s.id) edit(s.id, true);
+    toast(errs.length ? "เพิ่มหน่วยไม่สำเร็จ " + errs[0] : `เพิ่มหน่วยแบ่งขายแล้ว ${rows.length} รายการ`);
+  });
+  document.body.appendChild(bg); bg.querySelector(".sp-n").focus();
+}
 
 // ===== PIN ลบสินค้ารวมประวัติ (เฉพาะเจ้าของ) =====
 function askDialog({ title, note, fields, okText = "ยืนยัน", danger = false }) {
@@ -770,10 +821,11 @@ $("#bgrp").onclick = () => { const groups = new Set(selSkus().map(s => s.g)); S.
 $("#vp").addEventListener("scroll", pPaint, { passive: true }); window.addEventListener("resize", () => { syncRowHeight(); pPaint(); });
 $("#win").addEventListener("click", e => {
   const k = e.target.dataset.k; if (k) { psel.has(k) ? psel.delete(k) : psel.add(k); pPaint(); return; }
+  const sb = e.target.closest("[data-split]"); if (sb) { splitDialog(sb.dataset.split); return; }
   const r = e.target.closest(".rw"); if (r) edit(r.dataset.id);
 });
 $("#win").addEventListener("keydown", e => {   // keyboard: Enter opens the row, Space toggles its checkbox, arrows move between rows
-  const r = e.target.closest && e.target.closest(".rw"); if (!r || e.target.tagName === "INPUT") return;
+  const r = e.target.closest && e.target.closest(".rw"); if (!r || e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
   if (e.key === "Enter") { e.preventDefault(); edit(r.dataset.id); }
   else if (e.key === " ") { e.preventDefault(); const id = r.dataset.id; psel.has(id) ? psel.delete(id) : psel.add(id); pPaint(); const n = $(`#win .rw[data-id="${id}"]`); if (n) n.focus(); }
   else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -960,10 +1012,10 @@ $("#pimp").onclick = () => {
     const ws = wb.Sheets[wb.SheetNames[0]];
     const json = XLSX.utils.sheet_to_json(ws, { defval: "" });
     impRows = json.map(r => {
+      // ลองคำค้นตามลำดับความสำคัญของ keys (เช่น "ราคาขาย" ก่อน) ไม่ใช่ตามลำดับคอลัมน์ในไฟล์
       const get = (...keys) => {
-        for (const k of Object.keys(r)) {
-          const ck = k.trim().toLowerCase();
-          if (keys.some(x => ck.includes(x))) return r[k];
+        for (const x of keys) {
+          for (const k of Object.keys(r)) if (k.trim().toLowerCase().includes(x)) return r[k];
         }
         return "";
       };
@@ -973,8 +1025,8 @@ $("#pimp").onclick = () => {
         variant: String(get("ยี่ห้อ", "สี", "ขนาด", "variant", "รุ่น")).trim(),
         barcode: String(get("บาร์โค้ด", "barcode")).trim(),
         unit: String(get("หน่วย", "unit")).trim() || "ชิ้น",
-        cost: parseFloat(get("ต้นทุน", "cost")) || 0,
-        price: parseFloat(get("ราคา", "price")) || 0,
+        cost: parseFloat(get("ต้นทุน", "ราคาทุน", "cost")) || 0,
+        price: parseFloat(get("ราคาขาย", "price")) || parseFloat(Object.entries(r).find(([k]) => /ราคา/.test(k) && !/ทุน/.test(k))?.[1]) || 0,
         stock: get("สต็อก", "คงเหลือ", "stock", "qty") === "" ? null : parseFloat(get("สต็อก", "คงเหลือ", "stock", "qty")),
         min: parseFloat(get("ขั้นต่ำ", "min")) || 0,
         category: String(get("หมวด", "category", "cat")).trim(),
