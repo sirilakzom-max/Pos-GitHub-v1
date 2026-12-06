@@ -576,6 +576,7 @@ function alphaPanel() {
   </div>`;
   $("#alpha-apply")?.addEventListener("click", applyAlpha);
 }
+const isNetErr = m => /load failed|failed to fetch|networkerror|network request|timed? ?out/i.test(String(m || ""));
 async function applyAlpha() {
   const plan = window.POSAlphaPlan; if (!plan || !canEdit || !plan.order.length) return toast("ไม่มีสิทธิ์หรือไม่มีแผน");
   if (!confirm(`เรียงกลุ่มตามตัวอักษรและสร้างรหัสใหม่ ${nf(plan.order.length)} กลุ่ม?\nรหัสสินค้าเดิมจะเปลี่ยนทั้งหมด (ป้ายราคาที่พิมพ์ไว้ต้องพิมพ์ใหม่)\nบิล สต็อก บาร์โค้ด และรูปไม่เปลี่ยน ระบบดาวน์โหลด CSV สำรองก่อน`)) return;
@@ -587,7 +588,10 @@ async function applyAlpha() {
     if (error) throw error;
     toast(`รันรหัสใหม่แล้ว ${nf(data.groups)} กลุ่ม · ${nf(data.skus)} สินค้า`);
     window.POSAlphaPlan = null; await load(); alphaPanel();
-  } catch (e) { toast("รันรหัสไม่สำเร็จ (ต้องรัน db/migrations/health-fix-recode-1.2.2.sql): " + (e.message || e)); if (b) b.disabled = false; }
+  } catch (e) {
+    toast(isNetErr(e.message || e) ? "การเชื่อมต่อขาดระหว่างรันรหัส (อาจสำเร็จบางส่วน) ตรวจอินเทอร์เน็ต แล้วโหลดหน้าใหม่เพื่อดูผลก่อนทำซ้ำ" : "รันรหัสไม่สำเร็จ (ต้องรัน db/migrations/health-fix-recode-1.2.2.sql): " + (e.message || e));
+    if (b) b.disabled = false;
+  }
 }
 function regroupPanel() {
   const out = $("#gt-out"), plan = POSProductRegroup.plan(S, G), st = plan.stats;
@@ -611,14 +615,14 @@ async function applyRegroup() {
   exportProductsCsv("products_backup_before_regroup_");
   await new Promise(r => setTimeout(r, 800));
   const total = { items: 0, moved: 0, renamed: 0, groups_removed: 0 }; let failed = "";
-  for (let i = 0; i < plan.items.length; i += 100) {
-    toast(`กำลังจัดกลุ่ม ${nf(Math.min(i + 100, plan.items.length))}/${nf(plan.items.length)}`);
-    const { data, error } = await POSApi.rpc("regroup_skus", { p_plan: plan.items.slice(i, i + 100).map(x => ({ target: x.target, name: x.name, ids: x.ids })) });
+  for (let i = 0; i < plan.items.length; i += 25) {
+    toast(`กำลังจัดกลุ่ม ${nf(Math.min(i + 25, plan.items.length))}/${nf(plan.items.length)}`);
+    const { data, error } = await POSApi.rpc("regroup_skus", { p_plan: plan.items.slice(i, i + 25).map(x => ({ target: x.target, name: x.name, ids: x.ids })) });
     if (error) { failed = error.message; break; }
     Object.keys(total).forEach(k => { total[k] += Number(data[k] || 0); });
   }
   window.POSRegroupPlan = null; await load(); regroupPanel();
-  if (failed) toast("จัดกลุ่มไม่สำเร็จ (ต้องรัน db/migrations/regroup-by-name-1.2.1.sql): " + failed);
+  if (failed) toast(isNetErr(failed) ? "การเชื่อมต่อขาดระหว่างจัดกลุ่ม (อาจสำเร็จบางส่วน) ตรวจอินเทอร์เน็ต แล้วเปิด \"จัดกลุ่มตามชื่อ\" ใหม่เพื่อดูรายการที่เหลือ ก่อนกดซ้ำ" : "จัดกลุ่มไม่สำเร็จ (ต้องรัน db/migrations/regroup-by-name-1.2.1.sql): " + failed);
   else toast(`จัดกลุ่มแล้ว ${nf(total.items)} กลุ่ม · ย้าย ${nf(total.moved)} รายการ · ลบกลุ่มว่าง ${nf(total.groups_removed)}`);
 }
 
@@ -1456,3 +1460,4 @@ POSAuth.getSession().then(({ data }) => {
 if (window.POSBackup) {
   window.POSBackup.init({ api: POSApi, getContext: () => ({ dbVersion: DBV, role: ME?.role || null }) });
 }
+
