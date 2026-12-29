@@ -1,1 +1,57 @@
 
+# Secrets and environment variables
+.env
+.env.*
+!.env.example
+
+# Supabase credentials and private keys
+supabase/.env
+*service_role*
+*service-role*
+*secret*
+*credentials*
+
+# Local configuration
+config.local.js
+config.private.js
+
+# Dependencies
+node_modules/
+vendor/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor settings
+.vscode/
+.idea/
+*.swp
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+*.old
+
+# Build and test artifacts
+coverage/
+.nyc_output/
+
+# Local database backups
+*.dump
+*.backup
+*.sqlite
+*.db
+
+# Private business data
+private/
+backups/
+local-data/
+
