@@ -19,7 +19,7 @@ import { enqueueOperation, flushSync, syncStatus, listQueuedOperations, retryQue
 import { importImages } from './services/image-import.js';
 import { queueList, queueClear } from './data/idb.js';
 import { createProducts } from './features/products.js';
-import { createReportsFeature } from './features/reports.js';
+import { createHistoryFeature } from './features/history.js';
 import { playSoundEffect } from './services/sound-effects.js';
 import { createSaleCatalog } from './features/sale-catalog.js';
 import { createBillHistory } from './features/bill-history.js';
@@ -88,7 +88,6 @@ function openPage(name) {
   if (name === 'products') productManagement.renderProducts();
   if (name === 'customers') renderCustomers();
   if (name === 'purchasing') renderPurchasing();
-  if (name === 'reports') reportsFeature.renderReports();
   if (name === 'settings') renderSettings();
   if (name === 'analyzer') { renderSettings(); renderErrorCenter(); }
 }
@@ -170,7 +169,6 @@ async function factoryResetKeepOwner() {
   state.heldBills = [];
   state.pendingReturns = [];
   state.pullCursors = {};
-  state.reportCache = null;
 
   state.ownerId = preservedOwnerId;
   state.ownerName = preservedOwnerName;
@@ -190,7 +188,7 @@ async function factoryResetKeepOwner() {
   renderCustomers();
   renderSettings();
   renderCart();
-  refreshReportsIfVisible();
+  refreshHistoryIfVisible();
   notify('คืนค่าเริ่มต้นเรียบร้อยแล้ว (เหลือไว้เฉพาะบัญชีเจ้าของร้าน)');
 }
 
@@ -309,7 +307,7 @@ async function openSyncFailureManager() {
     }
     await removeQueuedOperation(operation.id);
     await saveState({ products:[...changes.products.values()], customers:[...changes.customers.values()], salesHistory:[...changes.salesHistory.values()], del:changes.del });
-    renderSaleProducts(); productManagement.renderProducts(); renderCustomers(); refreshReportsIfVisible();
+    renderSaleProducts(); productManagement.renderProducts(); renderCustomers(); refreshHistoryIfVisible();
     await openSyncFailureManager();
   });
 }
@@ -333,7 +331,7 @@ async function safeSync() {
     else if (status.failed) $('sync-now').textContent = `ส่งไม่สำเร็จ ${status.failed}`;
     else if (result.pending) $('sync-now').textContent = `ค้าง ${result.pending}`;
     else { $('sync-now').textContent = lastPullError ? 'ดึงไม่สำเร็จ' : 'ส่งแล้ว'; $('sync-now').title = ''; }
-    if (result.sent > 0) { if (activePage === 'purchasing') await renderPurchasing(); refreshReportsIfVisible(); }
+    if (result.sent > 0) { if (activePage === 'purchasing') await renderPurchasing(); refreshHistoryIfVisible(); }
   } catch (error) {
     $('sync-now').textContent = 'ส่งไม่สำเร็จ';
     $('sync-now').title = String(error.message || error);
@@ -479,31 +477,28 @@ const productManagement = createProducts({
   renderSettings, renderSaleProducts, modalForm, getVariantRows,
   getProductGroups, saveProductGroups
 });
-const reportsFeature = createReportsFeature({
-  $, esc, money, todayKey, state, queueList, saveState, getSupabase,
-  isVisible: () => activePage === 'reports'
-});
+const historyFeature = createHistoryFeature({ $, esc, money, state, queueList, saveState, getSupabase });
 
 salesOperations = createSales({
   $, esc, state, newId, saveState, renderCart: () => renderCart(),
   showCart: open => showCart(open), money, cartTotals, notify, playSoundEffect, enqueueOperation,
   roundMoney, todayKey, getDeviceId, prepareLocalSale, commitSaleTransaction, ownerId: () => ownerId,
   safeSync, syncStatus, renderSaleProducts, updateCustomerSelect,
-  refreshFromServer, refreshReportsIfVisible: () => refreshReportsIfVisible(),
-  modalForm, reportsFeature, renderCustomers
+  refreshFromServer, refreshHistoryIfVisible: () => refreshHistoryIfVisible(),
+  modalForm, historyFeature, renderCustomers
 });
 ({ holdCurrentBill, recallHeldBill, submitSale } = salesOperations);
-const billHistory = createBillHistory({ $, esc, money, state, reportsFeature, printReceipt: salesOperations.printReceipt, returnBill: id => returnBill(id), showError });
+const billHistory = createBillHistory({ $, esc, money, state, historyFeature, printReceipt: salesOperations.printReceipt, returnBill: id => returnBill(id), showError });
 ({ receiveCustomerPayment } = createCustomerPayments({ state, newId, roundMoney, money, commitOperationState, saveState, renderCustomers, updateCustomerSelect, safeSync }));
-({ returnBill } = createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, reportsFeature, renderSaleProducts, safeSync, refreshFromServer, refreshReportsIfVisible: () => refreshReportsIfVisible(), money }));
-({ addCashEntry } = createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshReportsIfVisible() }));
-({ payPayable } = createSupplierPayments({ state, newId, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshReportsIfVisible(), renderPurchasing: () => renderPurchasing() }));
+({ returnBill } = createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, historyFeature, renderSaleProducts, safeSync, refreshFromServer, refreshHistoryIfVisible: () => refreshHistoryIfVisible(), money }));
+({ addCashEntry } = createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshHistoryIfVisible: () => refreshHistoryIfVisible() }));
+({ payPayable } = createSupplierPayments({ state, newId, commitOperationState, saveState, safeSync, refreshHistoryIfVisible: () => refreshHistoryIfVisible(), renderPurchasing: () => renderPurchasing() }));
 
 ({ animateCart, showCart, renderCart, updatePaymentFields } = createCart({ $, cartTotals, esc, money, playSoundEffect, saveState, state, validateCartQuantity, notify }));
 ({ renderPurchasing, addSupplierDialog, receiveGoodsDialog } = createPurchasing({ $, addSupplier, commitOperationState, esc, getSupabase, getVariantRows, listQueuedOperations, logError, modalForm, money, newId, productManagement, renderSaleProducts, safeSync, saveState, state, payPayable }));
 
-function refreshReportsIfVisible() {
-  reportsFeature.refreshIfVisible();
+function refreshHistoryIfVisible() {
+  // ประวัติบิลโหลดเมื่อผู้ใช้เปิดหน้าประวัติ เพื่อลดการเรียกข้อมูลซ้ำ
 }
 
 async function init() {
@@ -521,8 +516,6 @@ async function init() {
   $('sale-categories').addEventListener('click', event => { const button = event.target.closest('[data-category]'); if (button) selectCategory(button.dataset.category); });
   $('sale-page-prev').onclick = () => changeSalePage(-1);
   $('sale-page-next').onclick = () => changeSalePage(1);
-  $('sales-history').addEventListener('click', event => { const button = event.target.closest('[data-return-bill]'); if (button && !button.disabled) returnBill(button.dataset.returnBill); });
-  $('history-more').onclick = () => reportsFeature.loadMoreHistory().catch(error => showError(error));
 
   $('customer-filter').addEventListener('input', renderCustomers);
   $('bill-history-open').onclick = () => billHistory.open().catch(error => showError(error));

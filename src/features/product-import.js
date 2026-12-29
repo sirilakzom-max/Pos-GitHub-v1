@@ -36,7 +36,7 @@ export function parseProductCsv(text, existingProducts, makeId, roundMoneyValue)
   const headers = rows.shift().map(value => value.trim().toLocaleLowerCase('th'));
   const findIndex = (...names) => headers.findIndex(header => names.some(name => header === name.toLocaleLowerCase('th')));
   const idx = {
-    name:findIndex('ชื่อสินค้า','name'), code:findIndex('รหัสสินค้า','รหัสสินค้า (auto-sku)','sku','code'), variant:findIndex('รุ่น','ขนาด/รุ่น','variant'),
+    name:findIndex('ชื่อสินค้า','name'), code:findIndex('รหัสสินค้า','รหัสสินค้า (auto-sku)','รหัสสินค้า (sku)','sku','code'), variant:findIndex('รุ่น','ขนาด','ขนาด/รุ่น','variant'),
     barcode:findIndex('บาร์โค้ด','barcode'), price:findIndex('ราคาขาย','price'), cost:findIndex('ราคาทุน','cost'), stock:findIndex('คงเหลือ','stock'),
     tags:findIndex('ป้ายกำกับ','tags'), category:findIndex('หมวดหมู่','หมวดหมู่หลัก','category'), subcategory:findIndex('หมวดหมู่รอง','subcategory'), minimum:findIndex('สต็อกขั้นต่ำ','minimum'), status:findIndex('สถานะ','status')
   };
@@ -48,7 +48,7 @@ export function parseProductCsv(text, existingProducts, makeId, roundMoneyValue)
   const existingBarcodes = new Set(existingProducts.flatMap(product => (product.variants || []).flatMap(variant => [
     variant.barcode, variant.sku, ...(variant.fractions || []).map(fraction => fraction.barcode)
   ])).map(value => String(value || '').trim().toLocaleLowerCase('th')).filter(Boolean));
-  const existingNames = new Set(existingProducts.map(product => normalizeName(product.name)));
+  const existingKeys = new Set(existingProducts.map(product => `${String(product.code || '').trim().toLocaleLowerCase('th')}::${normalizeName(product.name)}`));
   const number = text => Number(text.replaceAll(',', ''));
   let missingCostCount = 0, zeroPriceCount = 0;
   for (const [rowIndex, row] of rows.entries()) {
@@ -58,7 +58,7 @@ export function parseProductCsv(text, existingProducts, makeId, roundMoneyValue)
     const key = `${code}::${name}`;
     const normalizedCode = code.toLocaleLowerCase('th');
     // ชื่อที่มีในระบบแล้วจะถูกข้ามภายหลัง จึงไม่ต้องตรวจรหัส/บาร์โค้ดซ้ำ (นำเข้าไฟล์เดิมซ้ำได้)
-    const known = existingNames.has(normalizeName(name));
+    const known = existingKeys.has(`${normalizedCode}::${normalizeName(name)}`);
     if (!known && normalizedCode && !grouped.has(key)) {
       if (existingCodes.has(normalizedCode) || importedCodes.has(normalizedCode)) throw new Error(`รหัสสินค้าซ้ำในไฟล์หรือมีอยู่แล้วในระบบ: ${code} (แถว ${rowIndex + 2})`);
       importedCodes.add(normalizedCode);

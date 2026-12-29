@@ -3,7 +3,8 @@
 // ระบบแสดงสินค้าในหน้าขาย
 // ทำหน้าที่กรองหมวดหมู่ ค้นหา แบ่งหน้า และเพิ่มสินค้าลงตะกร้า
 // ========================================
-import { compareBySize } from './product-similar.js';
+import { compareBySize, parseName } from './product-similar.js';
+import { autoSaleGroups, buildAutomaticSaleGroups, getEntrySize } from './auto-sale-groups.js';
 
 export function createSaleCatalog({ $, esc, state, money, getDataVersion, getProductGroups, addToCart, playSoundEffect, saveState, renderCart, animateCart, notify }) {
   // สถานะการเลือกหมวดหมู่และหน้ารายการสินค้า
@@ -77,14 +78,14 @@ function saleGroupCardHtml(group, count, minPrice, maxPrice, coverUrl) {
     </div>`;
 }
 
-function saleCardHtml({ product, variant }) {
+function saleCardHtml({ product, variant }, showSize = false) {
   const candidate = variant.imageLocalData || variant.imageUrl || product.imageLocalData || product.imageUrl || '';
   const img = /^(https?:\/\/|data:image\/|blob:)/i.test(String(candidate)) ? candidate : '';
   return `
     <div class="product-card">
       <button class="product-main" data-add="${esc(variant.id)}" style="display:block;width:100%;padding:0;text-align:left;background:transparent;color:inherit">
         ${img ? `<img src="${esc(img)}" alt="${esc(product.name)}" loading="lazy" decoding="async">` : '<div style="height:105px;display:grid;place-items:center;background:#eff6ff;font-size:30px">📦</div>'}
-        <div class="pbody"><div class="pname">${esc(product.name)}${variant.name && variant.name !== 'ปกติ' ? ` · ${esc(variant.name)}` : ''}</div><div class="price">${money(variant.price)}</div><div class="stock">คงเหลือ ${Number(variant.stock || 0).toLocaleString('th-TH')}</div></div>
+        <div class="pbody"><div class="pname">${esc(product.name)}${showSize && !parseName(product.name).size && getEntrySize({ product, variant }) ? ` · ${esc(getEntrySize({ product, variant }))}` : (!showSize && variant.name && variant.name !== 'ปกติ' ? ` · ${esc(variant.name)}` : '')}</div><div class="price">${money(variant.price)}</div><div class="stock">คงเหลือ ${Number(variant.stock || 0).toLocaleString('th-TH')}</div></div>
       </button>
       ${(variant.fractions || []).length ? `<div style="padding:0 8px 8px;display:grid;gap:5px">${variant.fractions.map(f => `<button class="chip" data-add-fraction="${esc(f.id)}" data-variant="${esc(variant.id)}">✂ ${esc(f.name)} · ${money(f.price)}</button>`).join('')}</div>` : ''}
     </div>`;
@@ -99,52 +100,40 @@ function renderSaleProducts() {
     categorySet = new Set([activeCategory]);
     for (const c of state.categories) if (c.parentId === activeCategory) categorySet.add(c.id);
   }
-  const groups = getProductGroups();
   const groupBanner = $('sale-group-banner');
   const groupNameEl = $('sale-group-name');
-
+  const filtered = saleIndex.rows.filter(({ product, text }) =>
+    (!categorySet || (product.categoryIds || []).some(id => categorySet.has(id))) && tokens.every(token => text.includes(token)));
+  const groups = buildAutomaticSaleGroups(filtered);
   let displayItems = [];
+
   if (activeSaleGroupId) {
-    const grp = groups.find(g => g.id === activeSaleGroupId);
-    if (!grp) {
-      activeSaleGroupId = null;
-      if (groupBanner) groupBanner.classList.add('hidden');
-    } else {
+    const group = autoSaleGroups.get(activeSaleGroupId);
+    if (!group) activeSaleGroupId = null;
+    else {
       if (groupBanner) groupBanner.classList.remove('hidden');
-      if (groupNameEl) groupNameEl.textContent = grp.name;
-      const memberIds = new Set(grp.productIds || []);
-      displayItems = saleIndex.rows
-        .filter(({ product, text }) => memberIds.has(product.id) && (!categorySet || (product.categoryIds || []).some(id => categorySet.has(id))) && tokens.every(token => text.includes(token)))
-        .map(entry => ({ kind: 'product', entry }));
+      if (groupNameEl) groupNameEl.textContent = group.name;
+      displayItems = group.entries.filter(({ product, text }) =>
+        (!categorySet || (product.categoryIds || []).some(id => categorySet.has(id))) && tokens.every(token => text.includes(token)))
+        .map(entry => ({ kind:'product', entry, showSize:true }));
     }
   }
 
   if (!activeSaleGroupId) {
     if (groupBanner) groupBanner.classList.add('hidden');
-    const filtered = saleIndex.rows.filter(({ product, text }) =>
-      (!categorySet || (product.categoryIds || []).some(id => categorySet.has(id))) && tokens.every(token => text.includes(token)));
-
-    if (!tokens.length && groups.length) {
-      const groupedProductIds = new Set();
-      for (const grp of groups) {
-        const memberIds = new Set(grp.productIds || []);
-        const members = filtered.filter(({ product }) => memberIds.has(product.id));
-        if (members.length > 0) {
-          for (const m of members) groupedProductIds.add(m.product.id);
-          const prices = members.map(m => Number(m.variant.price || 0));
-          const minPrice = Math.min(...prices);
-          const maxPrice = Math.max(...prices);
-          const cover = grp.imageUrl || members[0].product.imageLocalData || members[0].product.imageUrl || '';
-          displayItems.push({ kind: 'group', group: grp, count: members.length, minPrice, maxPrice, cover });
-        }
+    const groupedIds = new Set();
+    if (!tokens.length) {
+      for (const group of groups) {
+        const members = group.entries;
+        const prices = members.map(item => Number(item.variant.price || 0));
+        const minPrice = Math.min(...prices), maxPrice = Math.max(...prices);
+        const cover = members[0].product.imageLocalData || members[0].product.imageUrl || '';
+        displayItems.push({ kind:'group', group, count:members.length, minPrice, maxPrice, cover });
+        group.productIds.forEach(id => groupedIds.add(id));
       }
-      for (const entry of filtered) {
-        if (!groupedProductIds.has(entry.product.id)) {
-          displayItems.push({ kind: 'product', entry });
-        }
-      }
-    } else {
-      displayItems = filtered.map(entry => ({ kind: 'product', entry }));
+    }
+    for (const entry of filtered) {
+      if (!groupedIds.has(entry.product.id)) displayItems.push({ kind:'product', entry });
     }
   }
 
@@ -157,7 +146,7 @@ function renderSaleProducts() {
   $('sale-products').innerHTML = visible.length
     ? visible.map(item => item.kind === 'group'
         ? saleGroupCardHtml(item.group, item.count, item.minPrice, item.maxPrice, item.cover)
-        : saleCardHtml(item.entry)).join('')
+        : saleCardHtml(item.entry, item.showSize)).join('')
     : '<div class="empty" style="grid-column:1/-1">ไม่พบสินค้า</div>';
 
   $('sale-page-label').textContent = `แสดง ${displayItems.length ? first + 1 : 0}-${first + visible.length} จาก ${displayItems.length.toLocaleString('th-TH')} รายการ · หน้า ${salePage}/${pageCount}`;

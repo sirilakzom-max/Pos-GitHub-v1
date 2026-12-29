@@ -7,17 +7,17 @@ import { createReturns } from '../src/features/returns.js';
 import { createCustomerPayments } from '../src/features/customer-payments.js';
 import { createSupplierPayments } from '../src/features/supplier-payments.js';
 import { createCashManagement } from '../src/features/cash-management.js';
-import { createReportsFeature } from '../src/features/reports.js';
+import { createHistoryFeature } from '../src/features/history.js';
 
 test('business feature modules export their own factories', () => {
-  for (const factory of [createProducts, createPurchasing, createReturns, createCustomerPayments, createSupplierPayments, createCashManagement, createReportsFeature]) {
+  for (const factory of [createProducts, createPurchasing, createReturns, createCustomerPayments, createSupplierPayments, createCashManagement, createHistoryFeature]) {
     assert.equal(typeof factory, 'function');
   }
 });
 
 test('separated payment and cash modules expose only their responsibility', () => {
   const state = { customers:[], cashEntries:[], payables:[] };
-  const common = { state, newId:()=>'id-1', roundMoney:Number, money:n=>String(n), enqueueOperation:async()=>{}, saveState:async()=>{}, safeSync:async()=>{}, refreshReportsIfVisible:()=>{}, renderCustomers:()=>{}, updateCustomerSelect:()=>{}, renderPurchasing:async()=>{} };
+  const common = { state, newId:()=>'id-1', roundMoney:Number, money:n=>String(n), enqueueOperation:async()=>{}, saveState:async()=>{}, safeSync:async()=>{}, refreshHistoryIfVisible:()=>{}, renderCustomers:()=>{}, updateCustomerSelect:()=>{}, renderPurchasing:async()=>{} };
   assert.deepEqual(Object.keys(createCustomerPayments(common)), ['receiveCustomerPayment']);
   assert.deepEqual(Object.keys(createSupplierPayments(common)), ['payPayable']);
   assert.deepEqual(Object.keys(createCashManagement({ ...common, modalForm:()=>{} })), ['addCashEntry']);

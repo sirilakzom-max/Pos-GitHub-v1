@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="SMART-POS">
-  <meta name="description" content="SMART-POS v1.0.20 โปรแกรมขายสินค้า">
-  <title>SMART-POS v1.0.20</title>
+  <meta name="description" content="SMART-POS v1.0.22 โปรแกรมขายสินค้า">
+  <title>SMART-POS v1.0.22</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -89,7 +89,7 @@
 <body>
   <div id="auth-screen" class="auth-wrap">
     <div class="card stack">
-      <div><div class="brand" style="color:#172554;font-size:23px">SMART-POS <span style="color:#2563eb">v1.0.20</span></div><div class="muted" style="font-size:13px">ระบบขายสินค้า • เจ้าของร้าน</div></div>
+      <div><div class="brand" style="color:#172554;font-size:23px">SMART-POS <span style="color:#2563eb">v1.0.22</span></div><div class="muted" style="font-size:13px">ระบบขายสินค้า • เจ้าของร้าน</div></div>
       <div id="auth-config" class="stack">
         <label class="stack"><span class="muted">Supabase Project URL</span><input id="cfg-url" class="field" placeholder="https://xxxx.supabase.co" autocomplete="url"></label>
         <label class="stack"><span class="muted">Supabase anon / publishable key</span><input id="cfg-key" class="field" placeholder="eyJ..." autocomplete="off"></label>
@@ -106,7 +106,7 @@
   </div>
 
   <div id="app-shell" class="hidden">
-    <header class="topbar"><div><div class="brand">SMART-POS <span style="color:#93c5fd">v1.0.20</span></div><div class="subtle" id="store-label">ระบบขายสินค้า</div></div><div class="row"><span><i id="network-dot" class="online"></i><span id="network-label" class="subtle">กำลังตรวจสอบ</span></span><button class="btn small" id="sync-now">ซิงก์</button></div></header>
+    <header class="topbar"><div><div class="brand">SMART-POS <span style="color:#93c5fd">v1.0.22</span></div><div class="subtle" id="store-label">ระบบขายสินค้า</div></div><div class="row"><span><i id="network-dot" class="online"></i><span id="network-label" class="subtle">กำลังตรวจสอบ</span></span><button class="btn small" id="sync-now">ซิงก์</button></div></header>
     <main>
       <section id="page-sale" class="page active">
         <div class="section-head"><h1>ขายสินค้า</h1><button type="button" class="btn" id="bill-history-open">ประวัติบิล</button></div>
@@ -138,7 +138,7 @@
         <details hidden class="card stack product-bulk-panel" style="margin-bottom:10px;padding:10px"><summary>จัดการสินค้าที่เลือก</summary>
           <div class="row" style="flex-wrap:wrap"><button class="btn small" id="bulk-all">เลือกทั้งหมดที่ค้นพบ</button><button class="btn small" id="bulk-clear">ล้างการเลือก</button><b id="bulk-count">เลือก 0 สินค้า</b><button class="btn small" id="bulk-similar-name" type="button">+ ชื่อเดียวกัน (ต่างขนาด)</button><button class="btn small" id="bulk-similar-type" type="button">+ ชนิดเดียวกัน</button></div>
           <div class="row" style="flex-wrap:wrap">
-            <button class="btn small dark" data-bulk="product-group">🗂️ สร้างกลุ่มสินค้า (การ์ดหน้าขาย)</button>
+            <button class="btn small dark" data-bulk="product-group" hidden>🗂️ สร้างกลุ่มสินค้า (การ์ดหน้าขาย)</button>
             <button class="btn small primary" data-bulk="stock">ตั้งจำนวนเริ่มต้น / คงเหลือ</button>
             <button class="btn small primary" data-bulk="min">ตั้งสต็อกขั้นต่ำ</button>
             <button class="btn small primary" data-bulk="category">แก้ไข / ย้ายหมวดหมู่</button>
@@ -149,7 +149,7 @@
         <details class="card stack product-filter-panel" style="margin-bottom:12px;padding:12px"><summary>ตัวกรองเพิ่มเติม</summary>
           
           <div class="row" style="flex-wrap:wrap">
-            <label class="stack" style="flex:1;min-width:145px;font-size:12px">กลุ่มการ์ดหน้าขาย<select id="product-group-filter" class="field"><option value="">ทุกกลุ่ม</option></select></label>
+            <label class="stack" hidden style="flex:1;min-width:145px;font-size:12px">กลุ่มการ์ดหน้าขาย<select id="product-group-filter" class="field"><option value="">ทุกกลุ่ม</option></select></label>
             <label class="stack" style="flex:1;min-width:145px;font-size:12px">หมวดหมู่<select id="product-category-filter" class="field"><option value="">ทุกหมวดหมู่</option></select></label>
             <label class="stack" style="flex:1;min-width:145px;font-size:12px">สถานะ<select id="product-status-filter" class="field"><option value="">ทุกสถานะ</option><option value="active">กำลังขาย</option><option value="inactive">เลิกขาย</option></select></label>
             <label class="stack" style="flex:1;min-width:145px;font-size:12px">ราคาขาย<select id="product-price-filter" class="field"><option value="">ทั้งหมด</option><option value="missing">ไม่มีราคาขาย</option></select></label>
@@ -159,7 +159,7 @@
           </div>
         </details>
         <details class="card stack" style="margin-bottom:10px;padding:10px"><summary>จัดการหมวดหมู่สินค้า</summary>          <div class="card stack"><b>จัดการหมวดหมู่สินค้า</b><span class="muted">สร้างหมวดหมู่และกดดูสินค้าภายในได้ที่นี่</span><div class="row"><input id="category-name" class="field grow" placeholder="ชื่อหมวดหมู่"><select id="category-parent" class="field"><option value="">หมวดหมู่หลัก</option></select><button class="btn" id="category-add">เพิ่ม</button></div><div id="category-list" class="stack"></div></div></details>
-        <details class="card stack" style="margin-bottom:10px;padding:10px"><summary>จัดการกลุ่มการ์ดหน้าขาย</summary><div id="product-groups-bar" class="row" style="flex-wrap:wrap;gap:6px"></div></details>
+        <details class="card stack" hidden style="margin-bottom:10px;padding:10px"><summary>จัดการกลุ่มการ์ดหน้าขาย</summary><div id="product-groups-bar" class="row" style="flex-wrap:wrap;gap:6px"></div></details>
         <div class="table-wrap"><table><thead><tr id="product-table-head"></tr></thead><tbody id="product-table"></tbody></table></div><div class="row between" style="margin-top:8px"><span id="product-page-label" class="muted" style="font-size:12px"></span><div class="row"><button class="btn small" id="product-page-prev">ก่อนหน้า</button><button class="btn small" id="product-page-next">ถัดไป</button></div></div>
       </section>
       <section id="page-customers" class="page">
@@ -173,17 +173,11 @@
         <div class="card stack" style="margin-top:12px"><b>เจ้าหนี้ค้างชำระ</b><div class="table-wrap"><table><thead><tr><th>เอกสาร</th><th>ยอดค้าง</th><th>กำหนดเครดิต</th><th>สถานะ</th><th></th></tr></thead><tbody id="payables-table"></tbody></table></div></div>
         <div class="card stack" style="margin-top:12px"><b>ประวัติรับสินค้า</b><div class="table-wrap"><table><thead><tr><th>เอกสาร</th><th>วันที่</th><th>ยอดรวม</th><th>สถานะซิงก์</th></tr></thead><tbody id="purchase-history"></tbody></table></div></div>
       </section>
-      <section id="page-reports" class="page">
-        <div class="section-head"><h1>สรุปรายวัน</h1><div class="row"><button class="btn" id="cash-entry-add">รายรับ/รายจ่าย</button></div></div>
-        <div class="stat-grid"><div class="stat"><span class="muted">ยอดขายวันนี้</span><strong id="report-sales">฿0.00</strong></div><div class="stat"><span class="muted">จำนวนบิล</span><strong id="report-bills">0</strong></div><div class="stat"><span class="muted">เงินสดรับ</span><strong id="report-cash">฿0.00</strong></div><div class="stat"><span class="muted">เงินโอน</span><strong id="report-transfer">฿0.00</strong></div></div>
-        <div class="card stack" style="margin-top:12px"><div class="row between"><b>เงินสดวันนี้ (เข้า-ออกสุทธิ)</b><span id="report-source" class="muted" style="font-size:12px">-</span></div><div class="row between"><span class="muted">เงินสดเข้า</span><b id="cash-in">฿0.00</b></div><div class="row between"><span class="muted">เงินสดออก</span><b id="cash-out">฿0.00</b></div><div class="row between"><span class="muted">สุทธิ</span><b id="cash-net">฿0.00</b></div></div>
-        <div class="card stack" style="margin-top:12px"><b>ประวัติการขายและคืนสินค้า</b><div class="table-wrap"><table><thead><tr><th>เลขที่บิล</th><th>ยอดสุทธิ</th><th>ชำระโดย</th><th>สถานะ</th><th></th></tr></thead><tbody id="sales-history"></tbody></table></div><button class="btn hidden" id="history-more">โหลดบิลเก่าเพิ่ม</button></div>
-        <div class="card stack" style="margin-top:12px"><b>สรุปรายวันย้อนหลัง 14 วัน</b><div class="table-wrap"><table><thead><tr><th>วันที่</th><th>บิล</th><th>ยอดขายสุทธิ</th><th>เงินสดสุทธิ</th></tr></thead><tbody id="daily-summary"></tbody></table></div></div>
-      </section>
+      
       <section id="page-analyzer" class="page">
         <div class="section-head"><h1>วิเคราะห์และจัดการข้อมูล</h1></div>
         <div class="stack">
-          <div class="card stack"><b>ตรวจและแก้ไขข้อมูลสินค้าในเครื่อง</b><button class="btn" id="audit-products">ตรวจข้อมูล</button><div id="audit-results" class="stack"></div></div>
+          <div class="card stack"><b>เงินสด</b><button class="btn" id="cash-entry-add" type="button">บันทึกรายรับ/รายจ่าย</button></div>\n          <div class="card stack"><b>ตรวจและแก้ไขข้อมูลสินค้าในเครื่อง</b><button class="btn" id="audit-products">ตรวจข้อมูล</button><div id="audit-results" class="stack"></div></div>
           <div class="card stack"><b>แจ้งเตือนข้อผิดพลาด</b><div id="error-center" class="stack"></div><div class="row"><button class="btn grow" id="error-sync">จัดการรายการซิงก์</button><button class="btn grow" id="error-clear">ล้างประวัติ</button></div></div>
           <div class="card stack"><b>ข้อมูลสินค้า</b><div class="row" style="flex-wrap:wrap"><button class="btn" id="product-import">นำเข้า CSV</button><button class="btn" id="product-export">ส่งออก CSV</button><button class="btn green" id="image-import">🖼 นำเข้ารูป</button></div><input id="product-import-file" type="file" accept=".csv,text/csv" hidden><input id="image-import-file" type="file" multiple accept=".zip,image/*" hidden></div>
         </div>
@@ -203,7 +197,7 @@
         </div>
       </section>
     </main>
-    <nav class="bottom-nav"><button class="nav-btn active" data-page="sale"><b aria-hidden="true">▦</b>ขาย</button><button class="nav-btn" data-page="products"><b aria-hidden="true">▤</b>สินค้า</button><button class="nav-btn" data-page="customers"><b aria-hidden="true">♙</b>ลูกค้า</button><button class="nav-btn" data-page="purchasing"><b aria-hidden="true">▣</b>จัดซื้อ</button><button class="nav-btn" data-page="reports"><b aria-hidden="true">▥</b>สรุป</button><button class="nav-btn" data-page="analyzer"><b>📊</b>วิเคราะห์</button><button class="nav-btn" data-page="settings"><b aria-hidden="true">⚙</b>ตั้งค่า</button></nav>
+    <nav class="bottom-nav"><button class="nav-btn active" data-page="sale"><b aria-hidden="true">▦</b>ขาย</button><button class="nav-btn" data-page="products"><b aria-hidden="true">▤</b>สินค้า</button><button class="nav-btn" data-page="customers"><b aria-hidden="true">♙</b>ลูกค้า</button><button class="nav-btn" data-page="purchasing"><b aria-hidden="true">▣</b>จัดซื้อ</button><button class="nav-btn" data-page="analyzer"><b>📊</b>วิเคราะห์</button><button class="nav-btn" data-page="settings"><b aria-hidden="true">⚙</b>ตั้งค่า</button></nav>
     <button id="cart-fab" class="cart-fab"><span>🛒</span><span><b id="cart-count">0</b> รายการ</span><b id="cart-total">฿0.00</b></button>
     <div id="cart-backdrop" class="cart-backdrop"></div>
     <aside id="cart-panel" aria-label="ตะกร้าสินค้า" class="cart-panel"><div class="row between"><h2 style="margin:0;font-size:18px">ตะกร้าสินค้า</h2><button id="cart-close" class="btn small">ปิด</button></div><div id="cart-lines"></div><div class="stack" style="margin-top:12px"><div class="row between"><span class="muted">รวมสินค้า</span><b id="cart-subtotal">฿0.00</b></div><div class="row"><span class="muted">ส่วนลด</span><input id="cart-discount" aria-label="ส่วนลด (บาท)" type="number" min="0" step="0.01" value="0" class="field" style="max-width:130px;margin-left:auto"></div><div class="row between"><b>ยอดสุทธิ</b><strong id="cart-grand" style="font-size:22px;color:#1d4ed8">฿0.00</strong></div><select id="pay-method" aria-label="วิธีชำระเงิน" class="field"><option value="CASH">เงินสด</option><option value="TRANSFER">โอนเงิน</option><option value="CREDIT">ขายเชื่อ</option></select><select id="sale-customer" aria-label="ลูกค้า" class="field hidden"><option value="">เลือกลูกค้า</option></select><div id="promptpay-qr" class="hidden" style="text-align:center" aria-live="polite"></div><div id="cash-received-wrap" class="row" style="flex-wrap:wrap"><input id="cash-received" aria-label="จำนวนเงินที่รับ" class="field" type="number" min="0" placeholder="รับเงินมา"><div class="row"><button type="button" class="btn small" data-cash="exact">พอดี</button><button type="button" class="btn small" data-cash="100">100</button><button type="button" class="btn small" data-cash="500">500</button><button type="button" class="btn small" data-cash="1000">1,000</button></div><span id="cash-change" aria-live="polite" class="muted" style="white-space:nowrap">เงินทอน ฿0.00</span></div><div class="row"><button id="hold-bill" class="btn grow">พักบิล</button><button id="recall-bill" class="btn grow">เรียกบิล</button></div><button id="sale-submit" class="btn green">บันทึกการขาย</button><div id="sale-note" class="muted" style="font-size:12px"></div></div></aside>
