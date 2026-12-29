@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดการสินค้าหลายรายการ
 // Extracted product domain/UI operations. Dependencies are injected by products.js.
 export function createProductBulk(ctx) {
   const { $, esc, newId, roundMoney, addCategory, state, saveState, bumpDataVersion, commitOperationState, listQueuedOperations, safeSync, refreshFromServer, renderCategories, renderSettings, renderSaleProducts, renderProducts, modalForm, getProductGroups, saveProductGroups, picked, getPageIds, captureState, requirePin, alert, confirm, normalizeName, categoryLabel, refreshProductGroupsBar } = ctx;

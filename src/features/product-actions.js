@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดการคำสั่งของสินค้า
 // Extracted product domain/UI operations. Dependencies are injected by products.js.
 export function createProductActions(ctx) {
   const { $, state, saveState, bumpDataVersion, commitOperationState, safeSync, renderProducts, renderSaleProducts, newId, requirePin, captureState, findVariant, alert, prompt, confirm, picked, listQueuedOperations } = ctx;

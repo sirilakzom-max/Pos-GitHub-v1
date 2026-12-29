@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: แสดงรายงาน
 // ระบบรายงานยอดขายและข้อมูลสรุปของร้าน
 export function createReportsFeature({ $, esc, money, todayKey, state, queueList, saveState, getSupabase, isVisible }) {
   const historyPageSize = 50;
@@ -44,6 +45,16 @@ export function createReportsFeature({ $, esc, money, todayKey, state, queueList
     await saveState({ salesHistory:fresh, meta:false });
     renderHistory();
   }
+
+  async function refreshHistory() {
+    if (!navigator.onLine) return;
+    const client = await getSupabase();
+    const { data, error } = await client.from('bills').select(historySelect).order('created_at', { ascending:false }).limit(historyPageSize);
+    if (error) throw error;
+    await applyFirstHistoryPage(data || []);
+  }
+
+  const hasMoreHistory = () => historyHasMore && navigator.onLine;
 
   async function renderReports() {
     const requestId = ++reportRequest;
@@ -105,5 +116,5 @@ export function createReportsFeature({ $, esc, money, todayKey, state, queueList
     renderHistory();
   }
 
-  return { renderReports, renderHistory, loadMoreHistory, refreshIfVisible };
+  return { renderReports, renderHistory, loadMoreHistory, refreshIfVisible, refreshHistory, hasMoreHistory };
 }

@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: ค้นหาสินค้าที่อาจคล้ายกัน
 // หาสินค้าชื่อเหมือน/ชนิดเดียวกัน และเรียงตามขนาด (ฟังก์ชันล้วน ไม่แตะ DOM)
 const collator = new Intl.Collator('th', { numeric:true, sensitivity:'base' });
 

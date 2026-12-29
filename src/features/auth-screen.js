@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: ควบคุมหน้าจอเข้าสู่ระบบ
 // ระบบหน้าลงชื่อเข้าใช้: ผูกปุ่มบันทึก Supabase และเข้าสู่ระบบ พร้อมแสดงข้อผิดพลาด
 export function bindAuthControls({ $, saveSupabaseConfig, signIn, loadLocalState, startApp, showMessage }) {
   const saveButton = $('save-config');

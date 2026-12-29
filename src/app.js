@@ -1,3 +1,5 @@
+import { createProductConflictManager } from './features/product-conflicts.js';
+// หน้าที่ไฟล์: จุดเริ่มต้นโปรแกรม เชื่อมโมดูลและควบคุมหน้าจอ
 // ไฟล์หลัก: ประกอบโมดูลและเชื่อมเหตุการณ์ของหน้าจอทั้งหมด
 import { initA11y } from './ui/a11y.js';
 import { createBackup } from './features/backup.js';
@@ -22,6 +24,8 @@ import { createProducts } from './features/products.js';
 import { createReportsFeature } from './features/reports.js';
 import { playSoundEffect } from './services/sound-effects.js';
 import { createSaleCatalog } from './features/sale-catalog.js';
+import { createBillHistory } from './features/bill-history.js';
+import { isValidPromptPayId } from './services/promptpay.js';
 import { createSales } from './features/sales.js';
 import { bindAuthControls, loadSavedAuthConfig } from './features/auth-screen.js';
 
@@ -313,42 +317,10 @@ async function openSyncFailureManager() {
   });
 }
 
-async function openProductConflictManager() {
-  const conflicts = state.products.filter(product => product.syncConflict);
-  if (!conflicts.length) return;
-  const root = $('modal-root');
-  root.innerHTML = `<div class="modal"><div class="modal-box stack"><div class="row between"><b>ข้อมูลสินค้าที่แก้ไขจากหลายเครื่อง</b><button class="btn small" id="conflict-close">ปิด</button></div><div class="notice error">พบข้อมูลชนกัน ระบบยังไม่เขียนทับข้อมูลบนเซิร์ฟเวอร์จนกว่าจะเลือกแนวทางของแต่ละรายการ</div><div id="product-conflict-list" class="stack"></div></div></div>`;
-  $('conflict-close').onclick = () => root.innerHTML = '';
-  const list = $('product-conflict-list');
-  for (const product of conflicts) {
-    const conflict = product.syncConflict;
-    const remote = conflict.remote || {};
-    const row = document.createElement('div'); row.className = 'card stack';
-    row.innerHTML = `<b>${esc(product.name || 'สินค้าไม่มีชื่อ')}</b><div class="muted">รหัส ${esc(product.code || '-')} · พบการแก้ไขจากอุปกรณ์อื่น</div><div class="notice">ข้อมูลบนเซิร์ฟเวอร์: ${esc(remote.name || '—')} · รหัส ${esc(remote.code || '—')}</div><div class="row"><button class="btn primary grow" data-conflict-remote="${esc(product.id)}">ใช้ข้อมูลเซิร์ฟเวอร์</button><button class="btn grow" data-conflict-local="${esc(product.id)}">เก็บข้อมูลเครื่องนี้</button></div>`;
-    list.appendChild(row);
-  }
-  list.querySelectorAll('[data-conflict-remote]').forEach(button => button.onclick = async () => {
-    const product = state.products.find(item => item.id === button.dataset.conflictRemote);
-    const remote = product?.syncConflict?.remote;
-    if (!product || !remote || !confirm(`แทนที่ข้อมูลในเครื่องด้วยข้อมูลเซิร์ฟเวอร์ของ ${product.name} ใช่หรือไม่?`)) return;
-    for (const key of Object.keys(product)) if (!(key in remote)) delete product[key];
-    Object.assign(product, remote); delete product.syncConflict;
-    product.syncBase = productDef(remote);
-    await saveState({ products:[product], meta:false });
-    bumpDataVersion(); renderCategories(); renderSaleProducts(); productManagement.renderProducts();
-    await openProductConflictManager();
-  });
-  list.querySelectorAll('[data-conflict-local]').forEach(button => button.onclick = async () => {
-    const product = state.products.find(item => item.id === button.dataset.conflictLocal);
-    if (!product || !confirm(`ยืนยันเก็บข้อมูลเครื่องนี้ของ ${product.name} และส่งขึ้นไปแทนข้อมูลบนเซิร์ฟเวอร์หรือไม่?`)) return;
-    if (!await requirePin(state, 'เขียนทับข้อมูลเซิร์ฟเวอร์')) return;
-    if (product.syncConflict?.remote) { product.syncBase = productDef(product.syncConflict.remote); product.serverUpdatedAt = product.syncConflict.remote.serverUpdatedAt; }
-    delete product.syncConflict; product.dirty = true; product.serverSynced = true; product.editRev = (product.editRev || 0) + 1;
-    await saveState({ products:[product], meta:false });
-    await safeSync();
-    await openProductConflictManager();
-  });
-}
+// สร้างหน้าจอแก้ข้อมูลชนกันเมื่อเรียกใช้ หลังเชื่อมโมดูลครบแล้ว
+const openProductConflictManager = (...args) => createProductConflictManager({
+  state, $, esc, saveState, bumpDataVersion, renderCategories, renderSaleProducts, productManagement, safeSync
+})(...args);
 
 async function safeSync() {
   try {
@@ -415,12 +387,17 @@ async function openBarcodeScanner() {
     await scanner.start({ facingMode:'environment' }, { fps:12, qrbox:{ width:260, height:150 }, aspectRatio:1.6 }, async decoded => {
       if (found || closed) return;
       const code = String(decoded || '').trim();
-      const product = state.products.find(p => p.code === code || (p.variants || []).some(v => v.barcode === code || v.sku === code || (v.fractions || []).some(f => f.barcode === code)));
+      const exact = state.products.find(p => p.active !== false && (p.variants || []).some(v => v.barcode === code || v.sku === code || (v.fractions || []).some(f => f.barcode === code)));
+      const product = exact || state.products.find(p => p.active !== false && p.code === code);
       if (!product) { $('sale-note').textContent = `ไม่พบรหัสสินค้า ${code}`; return; }
       found = true;
+      if (!exact && (product.variants || []).filter(v => v.active !== false).length > 1) { await close(); showError(`รหัส ${code} มีหลายขนาด กรุณาเลือกขนาดของ ${product.name} จากหน้าขาย`, 'สแกน'); return; }
       const variant = product.variants.find(v => v.barcode === code || v.sku === code) || product.variants.find(v => (v.fractions || []).some(f => f.barcode === code)) || product.variants[0];
       const fraction = variant?.fractions?.find(f => f.barcode === code) || null;
-      if (variant) { addToCart(variant, product, fraction); await saveState(); renderCart(); animateCart(); playSoundEffect('price', state.settings.soundEnabled); await close(); showCart(true); }
+      try {
+        if (variant) { addToCart(variant, product, fraction); await saveState(); renderCart(); animateCart(); playSoundEffect('price', state.settings.soundEnabled); }
+        await close();
+      } catch (error) { await close(); showError(error, 'สแกน'); }
     }, () => {});
   } catch (error) {
     await close(); showError(`เปิดกล้องไม่สำเร็จ: ${error.message || error}`, 'กล้อง');
@@ -524,6 +501,7 @@ salesOperations = createSales({
   modalForm, reportsFeature, renderCustomers
 });
 ({ holdCurrentBill, recallHeldBill, submitSale } = salesOperations);
+const billHistory = createBillHistory({ $, esc, money, state, reportsFeature, printReceipt: salesOperations.printReceipt, returnBill: id => returnBill(id), showError });
 ({ receiveCustomerPayment } = createCustomerPayments({ state, newId, roundMoney, money, commitOperationState, saveState, renderCustomers, updateCustomerSelect, safeSync }));
 ({ returnBill } = createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, reportsFeature, renderSaleProducts, safeSync, refreshFromServer, refreshReportsIfVisible: () => refreshReportsIfVisible(), money }));
 ({ addCashEntry } = createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshReportsIfVisible() }));
@@ -558,12 +536,18 @@ async function init() {
   $('history-more').onclick = () => reportsFeature.loadMoreHistory().catch(error => showError(error));
 
   $('customer-filter').addEventListener('input', renderCustomers);
+  $('bill-history-open').onclick = () => billHistory.open().catch(error => showError(error));
   $('cart-fab').onclick = () => showCart(true);
   $('cart-close').onclick = () => showCart(false);
   $('cart-backdrop').onclick = () => showCart(false);
   $('cart-discount').addEventListener('input', renderCart);
   $('cash-received').addEventListener('input', updatePaymentFields);
   $('pay-method').addEventListener('change', updatePaymentFields);
+  document.querySelectorAll('[data-cash]').forEach(button => button.addEventListener('click', () => {
+    const total = cartTotals(Math.max(0, Number($('cart-discount').value) || 0)).total;
+    $('cash-received').value = button.dataset.cash === 'exact' ? String(total) : button.dataset.cash;
+    updatePaymentFields();
+  }));
   $('sale-submit').onclick = () => submitSale().catch(error => showError(error));
   $('hold-bill').onclick = () => holdCurrentBill();
   $('recall-bill').onclick = () => recallHeldBill();
@@ -642,7 +626,7 @@ async function init() {
   $('sound-test').onclick = () => {
     if (!playSoundEffect('success', state.settings.soundEnabled)) notify('เปิดเสียงก่อนทดลอง หรืออุปกรณ์นี้ไม่รองรับเสียง', 'warning');
   };
-  $('save-store').onclick = async () => { state.storeName=$('store-name').value.trim(); state.storeAddress=$('store-address').value.trim(); state.promptPayId=$('promptpay-id').value.trim(); await saveState(); $('store-label').textContent=state.storeName || 'ระบบขายสินค้า'; alert('บันทึกข้อมูลร้านแล้ว'); };
+  $('save-store').onclick = async () => { state.storeName=$('store-name').value.trim(); state.storeAddress=$('store-address').value.trim(); const promptPayId=$('promptpay-id').value.trim(); if (promptPayId && !isValidPromptPayId(promptPayId)) return alert('หมายเลขพร้อมเพย์ไม่ถูกต้อง (เบอร์ 10 หลัก, เลขบัตร 13 หลัก หรือ e-Wallet 15 หลัก)'); state.promptPayId=promptPayId; await saveState(); updatePaymentFields(); $('store-label').textContent=state.storeName || 'ระบบขายสินค้า'; alert('บันทึกข้อมูลร้านแล้ว'); };
   $('cash-entry-add').onclick = () => addCashEntry();
   $('sync-now').onclick = async () => {
     if (state.syncPaused) { state.syncPaused = false; await saveState(); }

@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: ประมวลผลงานสำรองข้อมูลเบื้องหลัง
 // Incremental JSON writer. Only small batches cross the worker boundary.
 let parts = [];
 self.onmessage = ({ data }) => {

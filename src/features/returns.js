@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดการคืนสินค้า
 import { requirePin } from './pin.js';
 import { captureState } from '../data/state-rollback.js';
 // คืนสินค้าและคืนเงินจากบิลขาย

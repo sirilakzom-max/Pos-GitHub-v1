@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: ตรวจสอบความถูกต้องของสินค้า
 // กฎกลางสำหรับรหัส SKU/บาร์โค้ด/หมวดหมู่ ใช้ซ้ำได้ทุกหน้าที่แก้ไขข้อมูลสินค้า
 export const normalizeProductKey = value => String(value ?? '').trim().toLocaleLowerCase('th');
 

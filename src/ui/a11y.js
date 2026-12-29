@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: ปรับการเข้าถึงและการใช้งานหน้าจอ
 // การเข้าถึง: โฟกัสและคีย์บอร์ดของหน้าต่างป๊อปอัปกับตะกร้า
 export function initA11y() {
   const modal = document.getElementById('modal-root');

@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: สร้างตารางสินค้า
 // ตารางสินค้าแบบแก้ในช่องได้: สร้าง HTML ของแต่ละช่อง และตรวจ/บันทึกค่าที่แก้ (ไม่แตะ DOM)
 import { validateUniqueSku, validateUniqueBarcode, validateCategoryIds } from './product-validation.js';
 

@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: ตรวจสอบ PIN สำหรับคำสั่งที่ต้องยืนยัน
 // ยืนยันงานสำคัญด้วย PIN เจ้าของร้าน (กันการกดพลาดหรือคนอื่นใช้เครื่อง ไม่ใช่ระบบความปลอดภัยฝั่งเซิร์ฟเวอร์)
 export async function verifyPin(pin, stored) {
   const [scheme, rounds, saltHex, hashHex] = String(stored || '').split('$');

@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: ควบคุมการสำรองและกู้คืนข้อมูล
 import { requirePin } from './pin.js';
 import { backupParts, joinBackupParts } from './backup-stream.js';
 import { captureState } from '../data/state-rollback.js';

@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดการรายการเงินสด
 import { captureState } from '../data/state-rollback.js';
 // บันทึกรายรับและรายจ่ายทั่วไป
 export function createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshReportsIfVisible }) {

@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: หน้าต่างแก้ไขข้อมูลสินค้า
 // Extracted product domain/UI operations. Dependencies are injected by products.js.
 export function createProductEditor(ctx) {
   const { $, esc, state, addProduct, saveState, bumpDataVersion, safeSync, renderProducts, renderSaleProducts, modalForm, getVariantRows, newId, roundMoney, requirePin, alert, confirm, prompt, normalizeName, categoryFields, readCategoryChoice, readTags, parseNonNegative, assertUniqueProductCode, assertUniqueBarcode, assertUniqueFractionBarcode, calculateSellingPrice, showError, findVariant, refreshProductCells, openBulk, deleteProductPermanently, adjustStock, captureState } = ctx;

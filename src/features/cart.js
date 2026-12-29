@@ -1,5 +1,7 @@
+// หน้าที่ไฟล์: จัดการตะกร้าขาย
 // ตะกร้าสินค้า
 // รับสิ่งที่ต้องใช้ผ่านพารามิเตอร์ (dependency injection) ไม่อ้างตัวแปรของ app.js โดยตรง
+import { isValidPromptPayId, promptPaySvg } from '../services/promptpay.js';
 export function createCart({ $, cartTotals, esc, money, playSoundEffect, saveState, state, validateCartQuantity, notify }) {
 function animateCart() { const button = $('cart-fab'); button.classList.remove('pop'); void button.offsetWidth; button.classList.add('pop'); }
 
@@ -10,6 +12,7 @@ function showCart(open = true) {
 
 // ระบบแสดงสินค้าในหน้าขายแยกอยู่ที่ features/sale-catalog.js
 function renderCart() {
+  if (!(Number($('cart-discount').value || 0) >= 0)) $('cart-discount').value = '0';
   const totals = cartTotals($('cart-discount').value);
   $('cart-count').textContent = state.cart.reduce((n, line) => n + line.qty, 0);
   $('cart-total').textContent = money(totals.total);
@@ -52,9 +55,20 @@ function updatePaymentFields() {
   const method = $('pay-method').value;
   $('sale-customer').classList.toggle('hidden', method !== 'CREDIT');
   $('cash-received-wrap').classList.toggle('hidden', method !== 'CASH');
-  const total = cartTotals($('cart-discount').value).total;
+  const total = cartTotals(Math.max(0, Number($('cart-discount').value) || 0)).total;
   const received = Number($('cash-received').value || 0);
   $('cash-change').textContent = `เงินทอน ${money(Math.max(0, received - total))}`;
+  renderPromptPay(method, total);
+}
+
+function renderPromptPay(method, total) {
+  const box = $('promptpay-qr');
+  const show = method === 'TRANSFER' && total > 0;
+  box.classList.toggle('hidden', !show);
+  if (!show) { box.innerHTML = ''; return; }
+  box.innerHTML = isValidPromptPayId(state.promptPayId)
+    ? `${promptPaySvg(state.promptPayId, total)}<b>สแกนจ่าย ${money(total)}</b><div class="muted">พร้อมเพย์ ${esc(state.promptPayId)} · ตรวจเงินเข้าก่อนกดบันทึก</div>`
+    : '<div class="notice error">ยังไม่ได้ตั้งหมายเลขพร้อมเพย์ที่ถูกต้อง (ตั้งค่า → ข้อมูลร้าน)</div>';
 }
 
   return { animateCart, showCart, renderCart, updatePaymentFields };

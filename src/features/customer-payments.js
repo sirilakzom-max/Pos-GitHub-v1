@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: รับชำระเงินจากลูกค้า
 import { captureState } from '../data/state-rollback.js';
 // รับชำระหนี้ลูกค้า (Accounts Receivable)
 export function createCustomerPayments({ state, newId, roundMoney, money, commitOperationState, saveState, renderCustomers, updateCustomerSelect, safeSync }) {

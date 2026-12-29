@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: แปลงข้อมูลสำหรับสำรองและกู้คืน
 // Serialize records in small batches without cloning the whole application state.
 // The caller must avoid editing the data during export if a stable snapshot is required.
 export async function serializeBackup(payload, onProgress = () => {}, yieldUI = () => new Promise(resolve => setTimeout(resolve, 0))) {

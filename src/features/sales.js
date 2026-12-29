@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดการขั้นตอนการขาย
 // ========================================
 // ระบบธุรกรรมการขาย
 // ทำหน้าที่พักบิล คำนวณ/บันทึกการขาย และพิมพ์ใบเสร็จ
@@ -37,8 +38,9 @@ function printReceipt(bill, received = 0) {
   const root = $('modal-root');
   const lines = bill.items.map(item => `<div class="rline"><span>${esc(item.item_name)} × ${item.quantity}</span><b>${money(item.quantity * item.unit_price)}</b></div>`).join('');
   const methodLabel = ({ CASH:'เงินสด', TRANSFER:'โอนเงิน', CREDIT:'ขายเชื่อ' })[bill.method] || bill.method;
-  const change = bill.method === 'CASH' ? Math.max(0, Number(received || 0) - bill.total) : 0;
-  root.innerHTML = `<div id="receipt-print" class="hidden"><h2>${esc(state.storeName || 'SMART-POS')}</h2><div style="text-align:center;font-size:11px">${esc(state.storeAddress || '')}</div><div class="rline"><span>เลขที่</span><b>${esc(bill.billNumber)}</b></div><div class="rline"><span>วันที่</span><b>${new Date(bill.createdAt).toLocaleString('th-TH')}</b></div>${lines}<div class="rline"><span>รวม</span><b>${money(bill.subtotal)}</b></div><div class="rline"><span>ส่วนลด</span><b>${money(bill.discountAmount)}</b></div><div class="rline"><strong>ยอดสุทธิ</strong><strong>${money(bill.total)}</strong></div><div class="rline"><span>ชำระโดย</span><b>${methodLabel}</b></div>${bill.method === 'CASH' ? `<div class="rline"><span>รับเงิน</span><b>${money(received)}</b></div><div class="rline"><span>เงินทอน</span><b>${money(change)}</b></div>` : ''}${bill.method === 'TRANSFER' && state.promptPayId ? `<div class="rcenter">PromptPay: ${esc(state.promptPayId)}</div>` : ''}<div class="rcenter">ขอบคุณที่ใช้บริการ</div></div>`;
+  const hasCash = bill.method === 'CASH' && received !== null; // พิมพ์ซ้ำไม่ทราบยอดรับเงิน
+  const change = hasCash ? Math.max(0, Number(received || 0) - bill.total) : 0;
+  root.innerHTML = `<div id="receipt-print" class="hidden"><h2>${esc(state.storeName || 'SMART-POS')}</h2><div style="text-align:center;font-size:11px">${esc(state.storeAddress || '')}</div><div class="rline"><span>เลขที่</span><b>${esc(bill.billNumber)}</b></div><div class="rline"><span>วันที่</span><b>${new Date(bill.createdAt).toLocaleString('th-TH')}</b></div>${lines}<div class="rline"><span>รวม</span><b>${money(bill.subtotal)}</b></div><div class="rline"><span>ส่วนลด</span><b>${money(bill.discountAmount)}</b></div><div class="rline"><strong>ยอดสุทธิ</strong><strong>${money(bill.total)}</strong></div><div class="rline"><span>ชำระโดย</span><b>${methodLabel}</b></div>${hasCash ? `<div class="rline"><span>รับเงิน</span><b>${money(received)}</b></div><div class="rline"><span>เงินทอน</span><b>${money(change)}</b></div>` : ''}${bill.method === 'TRANSFER' && state.promptPayId ? `<div class="rcenter">PromptPay: ${esc(state.promptPayId)}</div>` : ''}<div class="rcenter">ขอบคุณที่ใช้บริการ</div></div>`;
   const cleanup = () => { root.innerHTML = ''; };
   window.addEventListener('afterprint', cleanup, { once: true });
   setTimeout(() => { if ($('receipt-print')) cleanup(); }, 15000);
@@ -86,18 +88,19 @@ async function submitSale() {
     renderCart(); renderSaleProducts(); showCart(false);
     if (method === 'CREDIT') updateCustomerSelect();
     $('sale-note').textContent = 'บันทึกในเครื่องแล้ว กำลังส่งข้อมูลขึ้นเซิร์ฟเวอร์';
+    $('cart-discount').value = '0'; $('pay-method').value = 'CASH'; $('sale-customer').value = ''; $('cash-received').value = '';
+    renderCart();
+    printReceipt(bill, receivedAmount);
     await safeSync();
     const status = await syncStatus();
     $('sale-note').textContent = status.failed ? `บันทึกในเครื่องแล้ว · ซิงก์ไม่สำเร็จ ${status.failed} รายการ` : status.pending ? `บันทึกในเครื่องแล้ว · รอซิงก์ ${status.pending} รายการ` : 'บันทึกและซิงก์เรียบร้อย';
-    $('cash-received').value = '';
     notify(status.failed ? 'บันทึกการขายแล้ว แต่มีรายการซิงก์ไม่สำเร็จ' : 'บันทึกการขายเรียบร้อย');
     playSoundEffect('success', state.settings.soundEnabled);
-    printReceipt(bill, receivedAmount);
   } finally {
     saleSubmitting = false;
     $('sale-submit').disabled = false;
   }
 }
 
-  return { holdCurrentBill, recallHeldBill, submitSale };
+  return { holdCurrentBill, recallHeldBill, submitSale, printReceipt };
 }

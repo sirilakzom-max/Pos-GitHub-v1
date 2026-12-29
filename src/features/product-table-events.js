@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: รับเหตุการณ์จากตารางสินค้า
 // Event delegation for the product grid. Keeps DOM wiring out of the domain module.
 export function bindProductTableEvents({ $, picked, pageIds, filteredIds, updateBulkBar, commitCell, handleTableClick, showError, findVariant, refreshProductCells, openBulk }) {
   $('product-table').addEventListener('change', event => {

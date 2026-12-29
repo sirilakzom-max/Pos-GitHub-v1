@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดการกลุ่มและรุ่นสินค้า
 // Extracted product domain/UI operations. Dependencies are injected by products.js.
 export function createProductGroups(ctx) {
   const { $, esc, state, getProductGroups, normalizeName, picked, alert, prompt, confirm, saveProductGroups, renderSaleProducts, safeSync } = ctx;

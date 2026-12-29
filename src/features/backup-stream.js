@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: อ่านและเขียนข้อมูลสำรองแบบสตรีม
 // Export JSON incrementally to an origin-private file when available.
 // Never clone the entire application state or assemble it in a worker.
 export async function* backupChunks(payload, progress = () => {}) {

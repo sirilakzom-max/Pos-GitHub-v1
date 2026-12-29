@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดการการจ่ายเงินให้ผู้จำหน่าย
 import { captureState } from '../data/state-rollback.js';
 // จ่ายชำระเจ้าหนี้ผู้จำหน่าย (Accounts Payable)
 export function createSupplierPayments({ state, promptPaymentMethod = () => prompt('วิธีชำระ: CASH หรือ TRANSFER', 'CASH'), newId, commitOperationState, saveState, safeSync, refreshReportsIfVisible, renderPurchasing }) {

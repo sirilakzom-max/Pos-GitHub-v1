@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: กำหนดนโยบายลองซิงก์ซ้ำและจัดประเภทข้อผิดพลาด
 // แยกข้อผิดพลาดที่ควรลองซิงก์ใหม่ออกจากข้อผิดพลาดที่ต้องให้เจ้าของตรวจสอบ
 const NETWORK_ERROR = /Failed to fetch|NetworkError|Network request failed|fetch failed|Load failed|timeout|ERR_INTERNET|Bad Gateway|Service Unavailable|Gateway Time|Too Many Requests/i;
 

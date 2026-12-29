@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดการรหัสประจำอุปกรณ์
 // จัดการรหัสประจำอุปกรณ์ที่ใช้กับระบบ
 const DEVICE_KEY = 'smartpos-device-id-v1';
 export function getDeviceId() {

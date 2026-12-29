@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: คืนสถานะเมื่อการทำรายการล้มเหลว
 // เก็บภาพข้อมูลก่อนแก้ไข เพื่อคืนค่าหน้าจอหากบันทึก IndexedDB ไม่สำเร็จ
 const clone = value => typeof structuredClone === 'function'
   ? structuredClone(value)

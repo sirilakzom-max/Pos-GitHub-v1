@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: รวมข้อมูลสินค้าและข้อมูลที่ซิงก์
 // รวมข้อมูลแบบ 3 ทาง: base (ค่าล่าสุดที่ตรงกับเซิร์ฟเวอร์) · local (เครื่องนี้) · server
 const text = value => String(value ?? '');
 const num = value => String(Number(value || 0));

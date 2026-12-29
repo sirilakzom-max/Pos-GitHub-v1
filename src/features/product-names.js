@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดรูปแบบชื่อสินค้า
 export function normalizeName(value) {
   return String(value ?? '').normalize('NFC')
     .replace(/[\u200B-\u200D\uFEFF]/g, '')

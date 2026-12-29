@@ -1,3 +1,4 @@
+// หน้าที่ไฟล์: จัดเก็บข้อมูลและคิวใน IndexedDB
 // จัดเก็บข้อมูลภายในเครื่องด้วย IndexedDB
 import { DB_NAME, DB_VERSION } from '../core/config.js';
 
