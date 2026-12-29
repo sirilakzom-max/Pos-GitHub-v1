@@ -2,7 +2,6 @@ import { createProductConflictManager } from './features/product-conflicts.js';
 // หน้าที่ไฟล์: จุดเริ่มต้นโปรแกรม เชื่อมโมดูลและควบคุมหน้าจอ
 // ไฟล์หลัก: ประกอบโมดูลและเชื่อมเหตุการณ์ของหน้าจอทั้งหมด
 import { initA11y } from './ui/a11y.js';
-import { createBackup } from './features/backup.js';
 import { createPurchasing } from './features/purchasing.js';
 import { createCustomerPayments } from './features/customer-payments.js';
 import { createSupplierPayments } from './features/supplier-payments.js';
@@ -12,14 +11,13 @@ import { createCart } from './features/cart.js';
 import { showError, logError, getErrors, clearErrors, onErrorsChange } from './services/error-log.js';
 import { APP_VERSION, SCHEMA_VERSION, money, newId, roundMoney, todayKey } from './core/config.js';
 import { clearGroups, groupsDirty, readGroups, writeGroups } from './services/group-store.js';
-import { productDef } from './services/merge.js';
 import { requirePin } from './features/pin.js';
-import { loadLocalState, saveState, restoreStateAndQueue, getState, pullMasterData, addProduct, addCustomer, addSupplier, addCategory, addToCart, cartTotals, prepareLocalSale, commitSaleTransaction, commitOperationState, getDataVersion, bumpDataVersion, pruneSyncedBills, validateCartQuantity } from './data/repository.js';
+import { loadLocalState, saveState, getState, pullMasterData, addProduct, addCustomer, addSupplier, addCategory, addToCart, cartTotals, prepareLocalSale, commitSaleTransaction, commitOperationState, getDataVersion, bumpDataVersion, validateCartQuantity } from './data/repository.js';
 import { getSupabaseConfig, saveSupabaseConfig, getSupabase, getSession, signIn, signOut, bootstrapOwner } from './data/supabase.js';
 import { getDeviceId } from './core/device.js';
-import { enqueueOperation, flushSync, pauseSync, syncStatus, listQueuedOperations, retryQueuedOperation, removeQueuedOperation } from './services/sync-engine.js';
+import { enqueueOperation, flushSync, syncStatus, listQueuedOperations, retryQueuedOperation, removeQueuedOperation } from './services/sync-engine.js';
 import { importImages } from './services/image-import.js';
-import { queueList, queueClear, queueAdd, TABLES } from './data/idb.js';
+import { queueList, queueClear } from './data/idb.js';
 import { createProducts } from './features/products.js';
 import { createReportsFeature } from './features/reports.js';
 import { playSoundEffect } from './services/sound-effects.js';
@@ -29,7 +27,6 @@ import { isValidPromptPayId } from './services/promptpay.js';
 import { createSales } from './features/sales.js';
 import { bindAuthControls, loadSavedAuthConfig } from './features/auth-screen.js';
 
-let downloadBackup, restoreBackup;
 let renderPurchasing, addSupplierDialog, receiveGoodsDialog;
 let animateCart, showCart, renderCart, updatePaymentFields;
 const $ = id => document.getElementById(id);
@@ -447,8 +444,6 @@ async function startApp() {
   $('auth-screen').classList.add('hidden'); $('app-shell').classList.remove('hidden');
   $('store-label').textContent = state.storeName || state.ownerName || 'ระบบขายสินค้า';
   updateCustomerSelect(); renderCategories(); renderSaleProducts(); renderCart(); renderSettings();
-    // ทดลองดึงข้อมูลหลักทุกครั้งที่อุปกรณ์ออนไลน์
-  // แม้การตรวจสอบ RPC ก่อนหน้าจะสะดุดชั่วคราว
   if (navigator.onLine) {
     if (!state.products.length) {
       $('sale-note').textContent = 'กำลังโหลดสินค้าครั้งแรก...';
@@ -461,19 +456,16 @@ async function startApp() {
       : state.products.length
         ? ''
         : 'เชื่อมต่อได้ แต่ไม่พบสินค้าในฐานข้อมูลสำหรับบัญชีนี้';
-    } else {
+  } else {
     $('sale-note').textContent = state.products.length
       ? 'กำลังใช้งานข้อมูลในเครื่อง (ออฟไลน์)'
       : 'ออฟไลน์และยังไม่มีสินค้าในเครื่อง';
   }
 }
 
-// ระบบธุรกรรมการขายแยกไว้ใน features/sales.js
-// ระบบธุรกรรมการขายแยกไว้ใน features/sales.js
 let salesOperations;
 let holdCurrentBill, recallHeldBill, submitSale, receiveCustomerPayment, returnBill, addCashEntry, payPayable;
 
-// สร้างระบบรายการสินค้าในหน้าขายที่แยกเป็นโมดูล
 const saleCatalog = createSaleCatalog({
   $, esc, state, money, getDataVersion, getProductGroups, addToCart, playSoundEffect, saveState,
   renderCart: () => renderCart(), animateCart: () => animateCart(), notify
@@ -481,11 +473,11 @@ const saleCatalog = createSaleCatalog({
 const { getVariantRows, renderCategories, renderSaleProducts, changeSalePage, handleSaleGridClick, selectCategory } = saleCatalog;
 
 const productManagement = createProducts({
-    $, esc, money, newId, roundMoney, debounce, state, addProduct, addCategory,
-    saveState, bumpDataVersion, commitOperationState, listQueuedOperations,
-    removeQueuedOperation, safeSync, refreshFromServer, renderCategories,
-    renderSettings, renderSaleProducts, modalForm, getVariantRows,
-    getProductGroups, saveProductGroups
+  $, esc, money, newId, roundMoney, debounce, state, addProduct, addCategory,
+  saveState, bumpDataVersion, commitOperationState, listQueuedOperations,
+  removeQueuedOperation, safeSync, refreshFromServer, renderCategories,
+  renderSettings, renderSaleProducts, modalForm, getVariantRows,
+  getProductGroups, saveProductGroups
 });
 const reportsFeature = createReportsFeature({
   $, esc, money, todayKey, state, queueList, saveState, getSupabase,
@@ -507,17 +499,14 @@ const billHistory = createBillHistory({ $, esc, money, state, reportsFeature, pr
 ({ addCashEntry } = createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshReportsIfVisible() }));
 ({ payPayable } = createSupplierPayments({ state, newId, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshReportsIfVisible(), renderPurchasing: () => renderPurchasing() }));
 
-// ระบบย่อย: ประกอบหลังจากสิ่งที่ต้องพึ่งพาพร้อมแล้ว
 ({ animateCart, showCart, renderCart, updatePaymentFields } = createCart({ $, cartTotals, esc, money, playSoundEffect, saveState, state, validateCartQuantity, notify }));
 ({ renderPurchasing, addSupplierDialog, receiveGoodsDialog } = createPurchasing({ $, addSupplier, commitOperationState, esc, getSupabase, getVariantRows, listQueuedOperations, logError, modalForm, money, newId, productManagement, renderSaleProducts, safeSync, saveState, state, payPayable }));
-({ downloadBackup, restoreBackup } = createBackup({ $, TABLES, bumpDataVersion, getProductGroups, pauseSync, productManagement, queueList, refreshReportsIfVisible, renderCart: () => renderCart(), renderCategories, renderCustomers, renderSettings, renderSaleProducts, restoreStateAndQueue, safeSync, saveProductGroups, state, todayKey }));
 
 function refreshReportsIfVisible() {
   reportsFeature.refreshIfVisible();
 }
 
 async function init() {
-  // หน้าลงชื่อเข้าใช้แยกเป็นโมดูล; ผูกปุ่มก่อนอ่าน IndexedDB
   bindAuthControls({
     $, saveSupabaseConfig, signIn, loadLocalState, startApp, showMessage
   });
@@ -581,33 +570,134 @@ async function init() {
     try { const category = addCategory({ name:$('category-name').value, parentId:$('category-parent').value || null }); $('category-name').value=''; await saveState({ categories:[category], meta:false }); renderSettings(); renderCategories(); renderSaleProducts(); await safeSync(); }
     catch (error) { showError(error); }
   };
-  $('audit-products').onclick = () => {
-    const target = $('audit-results'); target.replaceChildren();
-    let count = 0;
-    for (const p of state.products) {
-      const variants = p.variants || [];
-      const issues = [];
-      if (!String(p.name || '').trim()) issues.push('ไม่มีชื่อ');
-      if (!variants.length) issues.push('ไม่มีรุ่น/หน่วย');
-      if (!(p.categoryIds || []).length) issues.push('ไม่มีหมวดหมู่');
-      const bad = variants.filter(v => !String(v.name || '').trim() || !Number.isFinite(Number(v.price)) || Number(v.price) <= 0 || !Number.isFinite(Number(v.costPrice)) || Number(v.costPrice) < 0);
-      if (bad.length) issues.push('รุ่นที่ควรตรวจชื่อ/ราคา/ทุน ' + bad.length);
-      if (!issues.length) continue;
-      count++;
-      // Render a bounded page; re-run after editing to refresh the list.
-      if (count > 100) continue;
-      const row = document.createElement('div'); row.className = 'notice';
-      const label = document.createElement('div'); label.textContent = (p.name || '(ไม่มีชื่อ)') + ' · ' + issues.join(' / '); row.append(label);
-      const button = document.createElement('button'); button.className = 'btn small';
-      button.textContent = variants.length ? 'แก้ไขสินค้า' : 'เพิ่มรุ่น';
-      button.onclick = () => variants.length ? productManagement.editProduct(p.id, (bad[0] || variants[0]).id) : productManagement.addMissingVariant(p.id);
-      row.append(button); target.append(row);
-    }
-    const summary = document.createElement('div'); summary.textContent = `พบ ${count} รายการ (แสดงไม่เกิน 100) · ตรวจซ้ำหลังแก้ไข; หมวดหมู่แก้ได้จากหน้าสินค้า`; target.prepend(summary);
-  };
-  $('backup-data').onclick = () => downloadBackup().catch(error => showError(error));
-  $('restore-data').onclick = () => $('restore-file').click();
-  $('restore-file').onchange = async event => { const files=Array.from(event.target.files || []); if (!files.length) return; try { await restoreBackup(files); } catch(error) { showError(error); } event.target.value=''; };
+
+  // ระบบตรวจสุขภาพข้อมูลแบบแก้ไขปัญหาได้จริงทันที
+  if ($('audit-products')) {
+    $('audit-products').onclick = () => {
+      const runAudit = () => {
+        const target = $('audit-results');
+        target.replaceChildren();
+        let count = 0;
+
+        for (const p of state.products) {
+          const variants = p.variants || [];
+          const issues = [];
+          if (!String(p.name || '').trim()) issues.push('ไม่มีชื่อ');
+          if (!variants.length) issues.push('ไม่มีรุ่น/หน่วย');
+          if (!(p.categoryIds || []).length) issues.push('ไม่มีหมวดหมู่');
+
+          const bad = variants.filter(v =>
+            !String(v.name || '').trim() ||
+            !Number.isFinite(Number(v.price)) || Number(v.price) <= 0 ||
+            !Number.isFinite(Number(v.costPrice)) || Number(v.costPrice) < 0
+          );
+          if (bad.length) issues.push('รุ่นที่ควรตรวจชื่อ/ราคา/ทุน ' + bad.length);
+          if (!issues.length) continue;
+
+          count++;
+          if (count > 100) continue;
+
+          const row = document.createElement('div');
+          row.className = 'notice stack';
+          const label = document.createElement('div');
+          label.innerHTML = `<b>${esc(p.name || '(ไม่มีชื่อ)')}</b> · ${esc(issues.join(' / '))}`;
+          row.append(label);
+
+          const actions = document.createElement('div');
+          actions.className = 'row';
+
+          if (!String(p.name || '').trim()) {
+            const btnName = document.createElement('button');
+            btnName.className = 'btn small';
+            btnName.textContent = 'ตั้งชื่อ';
+            btnName.onclick = async () => {
+              const val = prompt('กรอกชื่อสินค้า:');
+              if (!val || !val.trim()) return;
+              p.name = val.trim(); p.dirty = true;
+              await saveState({ products: [p], meta: false });
+              bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
+              await safeSync(); runAudit();
+            };
+            actions.append(btnName);
+          }
+
+          if (!(p.categoryIds || []).length && state.categories.length) {
+            const btnCat = document.createElement('button');
+            btnCat.className = 'btn small';
+            btnCat.textContent = 'จัดหมวดหมู่';
+            btnCat.onclick = async () => {
+              const options = state.categories.map((c, i) => `${i + 1}. ${c.name}`).join('\n');
+              const choice = prompt(`เลือกเลขหมวดหมู่สำหรับ "${p.name || 'สินค้า'}":\n${options}`);
+              const idx = Number(choice) - 1;
+              if (!Number.isInteger(idx) || !state.categories[idx]) return;
+              p.categoryIds = [state.categories[idx].id]; p.dirty = true;
+              await saveState({ products: [p], meta: false });
+              bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
+              await safeSync(); runAudit();
+            };
+            actions.append(btnCat);
+          }
+
+          if (bad.length) {
+            const btnPrice = document.createElement('button');
+            btnPrice.className = 'btn small';
+            btnPrice.textContent = 'ตั้งราคา/ทุน';
+            btnPrice.onclick = async () => {
+              const v = bad[0];
+              const newPrice = prompt(`ตั้งราคาขายใหม่สำหรับ "${p.name} (${v.name || 'รุ่นหลัก'})":`, v.price || '');
+              if (newPrice === null) return;
+              const priceNum = Number(newPrice);
+              if (!Number.isFinite(priceNum) || priceNum <= 0) return alert('ราคาต้องมากกว่า 0');
+              v.price = priceNum;
+              if (!Number.isFinite(Number(v.costPrice)) || Number(v.costPrice) < 0) v.costPrice = 0;
+              if (!String(v.name || '').trim()) v.name = 'ปกติ';
+              p.dirty = true;
+              await saveState({ products: [p], meta: false });
+              bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
+              await safeSync(); runAudit();
+            };
+            actions.append(btnPrice);
+          }
+
+          const btnFull = document.createElement('button');
+          btnFull.className = 'btn small primary';
+          btnFull.textContent = variants.length ? 'แก้ไขละเอียด' : 'เพิ่มรุ่น';
+          btnFull.onclick = () => variants.length
+            ? productManagement.editProduct(p.id, (bad[0] || variants[0]).id)
+            : productManagement.addMissingVariant(p.id);
+          actions.append(btnFull);
+
+          const btnDel = document.createElement('button');
+          btnDel.className = 'btn small danger';
+          btnDel.textContent = 'ลบ';
+          btnDel.onclick = async () => {
+            if (!confirm(`ลบสินค้า "${p.name || '(ไม่มีชื่อ)'}" ออกจากระบบ?`)) return;
+            state.products = state.products.filter(x => x.id !== p.id);
+            await enqueueOperation({ type: 'delete-entity', args: { p_kind: 'product', p_id: p.id, p_note: 'ลบจากหน้าตรวจสุขภาพข้อมูล' } });
+            await saveState({ products: true, meta: false });
+            bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
+            await safeSync(); runAudit();
+          };
+          actions.append(btnDel);
+
+          row.append(actions);
+          target.append(row);
+        }
+
+        const summary = document.createElement('div');
+        summary.innerHTML = count
+          ? `<b>พบปัญหา ${count} รายการ</b> (แสดงไม่เกิน 100 รายการ) · กดปุ่มแก้ไขแล้วระบบจะตรวจซ้ำให้อัตโนมัติ`
+          : '<div class="notice">ไม่พบปัญหาข้อมูลสินค้า ข้อมูลสมบูรณ์ดีแล้วครับ</div>';
+        target.prepend(summary);
+      };
+
+      runAudit();
+    };
+  }
+
+  // ซ่อนปุ่มสำรอง/กู้คืนข้อมูล หากยังหลงเหลืออยู่ใน index.html
+  if ($('backup-data')) $('backup-data').closest('.card, section')?.remove();
+
   $('prevent-negative-stock').onchange = async () => {
     const previous = !$('prevent-negative-stock').checked;
     state.settings.preventNegativeStock = $('prevent-negative-stock').checked;
@@ -635,7 +725,21 @@ async function init() {
     else if (status.failed) await openSyncFailureManager();
     else { await safeSync(); await refreshFromServer({ throttleMs:0 }); }
   };
-  $('full-refresh').onclick = async () => { if (!confirm('ดึงข้อมูลสินค้า/ลูกค้าทั้งหมดจากเซิร์ฟเวอร์ใหม่หรือไม่? (ใช้เมื่อข้อมูลในเครื่องไม่ตรงกับเซิร์ฟเวอร์)')) return; const ok = await refreshFromServer({ force:true, throttleMs:0 }); alert(ok ? 'ดึงข้อมูลใหม่เรียบร้อย' : 'ดึงข้อมูลไม่สำเร็จ กรุณาลองใหม่'); };
+
+  // ดึงข้อมูลใหม่แบบปลอดภัย (เช็กข้อมูลค้างส่งก่อนเสมอ)
+  if ($('full-refresh')) {
+    $('full-refresh').onclick = async () => {
+      const unsent = (await queueList()).length + ['products', 'categories', 'customers', 'suppliers']
+        .reduce((n, key) => n + state[key].filter(row => row.dirty).length, 0);
+      if (unsent > 0) {
+        return alert(`ยังมีข้อมูลที่ยังไม่ได้ส่งขึ้นเซิร์ฟเวอร์ ${unsent} รายการ\nกรุณากดปุ่มซิงก์ให้ส่งครบก่อนดึงข้อมูลใหม่ เพื่อป้องกันข้อมูลสูญหาย`);
+      }
+      if (!confirm('ดึงข้อมูลล่าสุดจากเซิร์ฟเวอร์มาอัปเดตหรือไม่?')) return;
+      const ok = await refreshFromServer({ force: true, throttleMs: 0 });
+      alert(ok ? 'อัปเดตข้อมูลล่าสุดเรียบร้อยแล้ว' : 'ดึงข้อมูลไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ต');
+    };
+  }
+
   $('scan-open').onclick = () => openBarcodeScanner();
   $('category-left').onclick = () => $('sale-categories').scrollBy({ left:-180, behavior:'smooth' });
   $('category-right').onclick = () => $('sale-categories').scrollBy({ left:180, behavior:'smooth' });
@@ -644,7 +748,6 @@ async function init() {
   window.addEventListener('offline', setNetworkState);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('app-shell') && !$('app-shell').classList.contains('hidden')) safeSync().then(() => refreshFromServer()); });
   setNetworkState();
-  // ไม่ใช้ polling: ซิงก์เมื่อออนไลน์/กลับมา foreground หรือเมื่อมีการบันทึกรายการ
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(error => console.warn('Service Worker unavailable:', error));
   try { if (await getSession()) await startApp(); } catch (error) { showMessage(error.message || String(error), true); }
