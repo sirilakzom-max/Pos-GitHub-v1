@@ -57,19 +57,6 @@ export async function saveState(spec = {}) {
   await idbWrite(buildStateWriteOps(spec));
 }
 
-export async function restoreStateAndQueue(operations) {
-  const now = Date.now();
-  const queued = operations.map((operation, index) => ({
-    ...operation, id:newId(), status:'pending', tries:0, createdAt:now + index
-  }));
-  const fullState = Object.fromEntries(Object.keys(TABLES).map(name => [name, true]));
-  await idbWrite([
-    ...buildStateWriteOps(fullState),
-    { store:'queue', clear:true, put:queued }
-  ]);
-  return queued;
-}
-
 // บันทึกข้อมูลธุรกิจและคิวซิงก์ใน IndexedDB transaction เดียว
 // หาก transaction ล้มเหลว จะไม่มีคิวหรือข้อมูลธุรกิจถูกเขียนเพียงบางส่วน
 export async function commitOperationState(operationOrOperations, spec = {}) {

@@ -74,6 +74,8 @@ export function createProducts({
   }
 
   function renderProducts() {
+    // หน้าที่ซ่อนอยู่ไม่ต้องวาด: openPage จะวาดใหม่เมื่อเปิดหน้า
+    if ($('page-products')?.classList.contains?.('active') === false) return;
     renderProductFilterOptions();
     renderProductTableHead();
     const query = ($('product-filter').value || '').trim().toLocaleLowerCase('th');

@@ -78,3 +78,20 @@ body:not(:has(#page-sale.active)) :is(.cart-fab,.cart-panel,.cart-backdrop){disp
  #page-sale .product-card img{height:100px}
  #page-sale .product-card .pbody{padding:8px}
 }
+
+/* ตารางเลือกสินค้าตอนรับเข้า: จอแคบแสดงเป็นการ์ด */
+@media (max-width: 600px) {
+  .picker table, .picker tbody { display: block; width: 100%; min-width: 0; }
+  .picker thead { display: none; }
+  .picker tr { display: grid; grid-template-columns: 28px 1fr 1fr; gap: 6px; align-items: end; padding: 10px; border-bottom: 1px solid #e2e8f0; }
+  .picker tr[hidden] { display: none; }
+  .picker td { display: block; padding: 0; border: 0; min-width: 0; }
+  .picker td:nth-child(1) { grid-column: 1; grid-row: 1; align-self: start; }
+  .picker td:nth-child(2) { display: none; }
+  .picker td:nth-child(3) { grid-column: 2 / 4; grid-row: 1; min-width: 0 !important; }
+  .picker td:nth-child(4) { grid-column: 2; grid-row: 2; }
+  .picker td:nth-child(5) { grid-column: 3; grid-row: 2; }
+  .picker td:nth-child(4)::before { content: "จำนวน"; font-size: 12px; }
+  .picker td:nth-child(5)::before { content: "ทุน/หน่วย"; font-size: 12px; }
+  .picker td .field { width: 100% !important; }
+}

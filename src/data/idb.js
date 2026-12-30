@@ -72,17 +72,6 @@ export async function stateDelete(key) {
   });
 }
 
-// ฟังก์ชันเฉพาะสำหรับรูปสินค้าแยกเก็บเป็น Blob เพื่อความลื่นไหลของระบบ
-export async function imageSet(productId, blob) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('images', 'readwrite');
-    tx.objectStore('images').put(blob, productId);
-    tx.oncomplete = () => resolve(blob);
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
 // อ่านทุกตารางในทรานแซกชันเดียว (ใช้ตอนเปิดแอป)
 export async function readAllLocal() {
   const db = await openDatabase();

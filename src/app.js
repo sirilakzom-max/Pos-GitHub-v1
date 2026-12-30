@@ -12,7 +12,7 @@ import { showError, logError, getErrors, clearErrors, onErrorsChange } from './s
 import { APP_VERSION, SCHEMA_VERSION, money, newId, roundMoney, todayKey } from './core/config.js';
 import { clearGroups, groupsDirty, readGroups, writeGroups } from './services/group-store.js';
 import { requirePin } from './features/pin.js';
-import { loadLocalState, saveState, getState, pullMasterData, addProduct, addCustomer, addSupplier, addCategory, addToCart, cartTotals, prepareLocalSale, commitSaleTransaction, commitOperationState, getDataVersion, bumpDataVersion, validateCartQuantity } from './data/repository.js';
+import { loadLocalState, saveState, getState, pullMasterData, addProduct, addCustomer, addSupplier, addCategory, addToCart, cartTotals, prepareLocalSale, commitSaleTransaction, commitOperationState, getDataVersion, bumpDataVersion, validateCartQuantity, pruneSyncedBills } from './data/repository.js';
 import { getSupabaseConfig, saveSupabaseConfig, getSupabase, getSession, signIn, signOut, bootstrapOwner } from './data/supabase.js';
 import { getDeviceId } from './core/device.js';
 import { enqueueOperation, flushSync, syncStatus, listQueuedOperations, retryQueuedOperation, removeQueuedOperation, pauseSync } from './services/sync-engine.js';
@@ -86,6 +86,7 @@ function openPage(name) {
   activePage = name;
   document.querySelectorAll('.page').forEach(page => page.classList.toggle('active', page.id === `page-${name}`));
   document.querySelectorAll('.nav-btn').forEach(button => button.classList.toggle('active', button.dataset.page === name));
+  if (name === 'sale') renderSaleProducts();
   if (name === 'products') productManagement.renderProducts();
   if (name === 'customers') renderCustomers();
   if (name === 'purchasing') renderPurchasing();
@@ -322,6 +323,8 @@ async function safeSync() {
   try {
     if (!navigator.onLine) return;
     const result = await flushSync();
+    // เก็บบิลที่ซิงก์แล้วในเครื่อง 90 วัน (ข้อมูลจริงอยู่บนเซิร์ฟเวอร์)
+    if (!result.paused) await pruneSyncedBills(90);
     setNetworkState();
     const status = await syncStatus();
     renderErrorCenter().catch(console.warn);
@@ -502,6 +505,57 @@ function refreshHistoryIfVisible() {
   // ประวัติบิลโหลดเมื่อผู้ใช้เปิดหน้าประวัติ เพื่อลดการเรียกข้อมูลซ้ำ
 }
 
+// รองรับการปัดนิ้ว (Swipe) เพื่อเลื่อนเปิด/ปิดตะกร้าสินค้าบนมือถือและแท็บเล็ต
+function initCartSwipeGestures() {
+  const panel = $('cart-panel');
+  const fab = $('cart-fab');
+  if (!panel) return;
+  let startY = 0, startX = 0, dragging = false;
+
+  panel.addEventListener('touchstart', e => {
+    const lines = $('cart-lines');
+    // เริ่มลากปิดได้เมื่อรายการในตะกร้าเลื่อนอยู่บนสุดแล้ว หรือแตะบริเวณส่วนหัวตะกร้า
+    if (lines && lines.contains(e.target) && lines.scrollTop > 0) return;
+    startY = e.touches[0].clientY;
+    startX = e.touches[0].clientX;
+    dragging = true;
+  }, { passive: true });
+
+  panel.addEventListener('touchmove', e => {
+    if (!dragging) return;
+    const dy = e.touches[0].clientY - startY;
+    const dx = e.touches[0].clientX - startX;
+    if (window.innerWidth < 760 && dy > 0) {
+      panel.style.transition = 'none';
+      panel.style.transform = `translateY(${dy}px)`;
+    } else if (window.innerWidth >= 760 && window.innerWidth < 1100 && dx > 0) {
+      panel.style.transition = 'none';
+      panel.style.transform = `translateX(${dx}px)`;
+    }
+  }, { passive: true });
+
+  panel.addEventListener('touchend', e => {
+    if (!dragging) return;
+    dragging = false;
+    panel.style.transition = '';
+    panel.style.transform = '';
+    const dy = e.changedTouches[0].clientY - startY;
+    const dx = e.changedTouches[0].clientX - startX;
+    if ((window.innerWidth < 760 && dy > 90) || (window.innerWidth >= 760 && window.innerWidth < 1100 && dx > 90)) {
+      showCart(false);
+    }
+  });
+
+  // ปัดขึ้นที่ปุ่มตะกร้าลอยเพื่อเปิดตะกร้าได้ทันที
+  if (fab) {
+    let fabY = 0;
+    fab.addEventListener('touchstart', e => { fabY = e.touches[0].clientY; }, { passive: true });
+    fab.addEventListener('touchend', e => {
+      if (fabY - e.changedTouches[0].clientY > 30) showCart(true);
+    }, { passive: true });
+  }
+}
+
 async function init() {
   bindAuthControls({
     $, saveSupabaseConfig, signIn, loadLocalState, startApp, showMessage
@@ -523,6 +577,7 @@ async function init() {
   $('cart-fab').onclick = () => showCart(true);
   $('cart-close').onclick = () => showCart(false);
   $('cart-backdrop').onclick = () => showCart(false);
+  initCartSwipeGestures();
   $('cart-discount').addEventListener('input', renderCart);
   $('cash-received').addEventListener('input', updatePaymentFields);
   $('pay-method').addEventListener('change', updatePaymentFields);
@@ -751,8 +806,8 @@ async function init() {
   }
 
   $('scan-open').onclick = () => openBarcodeScanner();
-  $('category-left').onclick = () => $('sale-categories').scrollBy({ left:-180, behavior:'smooth' });
-  $('category-right').onclick = () => $('sale-categories').scrollBy({ left:180, behavior:'smooth' });
+  if ($('category-left')) $('category-left').onclick = () => $('sale-categories').querySelector('.root-category-strip')?.scrollBy({ left:-200, behavior:'smooth' });
+  if ($('category-right')) $('category-right').onclick = () => $('sale-categories').querySelector('.root-category-strip')?.scrollBy({ left:200, behavior:'smooth' });
   $('sale-customer').addEventListener('change', updatePaymentFields);
   window.addEventListener('online', () => { setNetworkState(); safeSync().then(() => refreshFromServer()); });
   window.addEventListener('offline', setNetworkState);

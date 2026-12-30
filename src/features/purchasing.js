@@ -1,4 +1,5 @@
 // หน้าที่ไฟล์: จัดการการซื้อและรับสินค้า
+import { productPickerHtml, bindProductPicker } from './product-picker.js';
 import { captureState } from '../data/state-rollback.js';
 // จัดซื้อ / รับสินค้า / จ่ายเจ้าหนี้
 // รับสิ่งที่ต้องใช้ผ่านพารามิเตอร์ (dependency injection) ไม่อ้างตัวแปรของ app.js โดยตรง
@@ -48,7 +49,7 @@ function receiveGoodsDialog() {
     <label class="stack">ผู้จำหน่าย<select class="field" name="supplier" required>${state.suppliers.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label>
     <div class="form-grid"><label class="stack">เลขที่เอกสาร<input class="field" name="docRef"></label><label class="stack">เครดิต (วัน)<input class="field" name="terms" type="number" min="0" value="30"></label></div>
     <label class="stack">วันรับสินค้า<input class="field" name="receivedAt" type="datetime-local" value="${new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,16)}"></label>
-    <div class="stack"><b>รายการสินค้า</b>${variants.map(({product,variant}) => `<div class="card stack" style="padding:10px"><label class="row"><input type="checkbox" name="variantIds" value="${esc(variant.id)}"><span class="grow"><b>${esc(product.name)}</b><span class="muted"> · ${esc(variant.name)}</span></span></label><div class="form-grid"><label class="stack">จำนวน<input class="field" name="qty_${esc(variant.id)}" type="number" min="0" step="0.0001" value="0"></label><label class="stack">ทุนต่อหน่วย<input class="field" name="cost_${esc(variant.id)}" type="number" min="0" step="0.0001" value="${Number(variant.costPrice || 0)}"></label></div></div>`).join('')}</div>
+    ${productPickerHtml({ variants, categories:state.categories, esc })}
     <label class="stack">ใบส่งสินค้า / เอกสารแนบ<input class="field" name="notes" type="file" multiple accept="image/*,application/pdf"></label>`, async form => {
       const supplierId = String(form.get('supplier') || '');
       const selected = form.getAll('variantIds');
@@ -95,6 +96,9 @@ function receiveGoodsDialog() {
       productManagement.renderProducts(); renderSaleProducts();
       await safeSync(); await renderPurchasing();
     });
+  const form = $('data-form');
+  form.style.maxWidth = '760px';
+  bindProductPicker({ form, variants, categories:state.categories, money });
 }
 
   return { renderPurchasing, addSupplierDialog, receiveGoodsDialog };
