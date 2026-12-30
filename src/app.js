@@ -15,7 +15,8 @@ import { requirePin } from './features/pin.js';
 import { loadLocalState, saveState, getState, pullMasterData, addProduct, addCustomer, addSupplier, addCategory, addToCart, cartTotals, prepareLocalSale, commitSaleTransaction, commitOperationState, getDataVersion, bumpDataVersion, validateCartQuantity } from './data/repository.js';
 import { getSupabaseConfig, saveSupabaseConfig, getSupabase, getSession, signIn, signOut, bootstrapOwner } from './data/supabase.js';
 import { getDeviceId } from './core/device.js';
-import { enqueueOperation, flushSync, syncStatus, listQueuedOperations, retryQueuedOperation, removeQueuedOperation } from './services/sync-engine.js';
+import { enqueueOperation, flushSync, syncStatus, listQueuedOperations, retryQueuedOperation, removeQueuedOperation, pauseSync } from './services/sync-engine.js';
+import { createBackup } from './features/backup.js';
 import { importImages } from './services/image-import.js';
 import { queueList, queueClear } from './data/idb.js';
 import { createProducts } from './features/products.js';
@@ -688,8 +689,24 @@ async function init() {
     };
   }
 
-  // ซ่อนปุ่มสำรอง/กู้คืนข้อมูล หากยังหลงเหลืออยู่ใน index.html
-  if ($('backup-data')) $('backup-data').closest('.card, section')?.remove();
+  // สำรองและกู้คืนข้อมูล
+  const { downloadBackup, restoreBackup } = createBackup({ $, state, pauseSync, todayKey });
+  $('backup-data').onclick = () => downloadBackup().catch(error => showError(error));
+  $('restore-data').onclick = () => $('restore-file').click();
+  $('restore-file').onchange = async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    const button = $('restore-data');
+    button.disabled = true;
+    button.textContent = 'กำลังกู้คืน…';
+    try {
+      if (!await restoreBackup(file)) return;
+      alert('กู้คืนแล้ว การซิงก์ถูกพักไว้ กรุณาตรวจข้อมูลก่อนกดปุ่มซิงก์');
+      location.reload();
+    } catch (error) { showError(error); }
+    finally { button.disabled = false; button.textContent = 'กู้คืนข้อมูล'; }
+  };
 
   $('prevent-negative-stock').onchange = async () => {
     const previous = !$('prevent-negative-stock').checked;

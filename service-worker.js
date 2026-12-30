@@ -1,6 +1,6 @@
 // หน้าที่ไฟล์: จัดการแคชและการใช้งานออฟไลน์
-// SMART-POS service worker 1.0.21 (ถอด Backup/Restore แล้ว)
-const CACHE = 'smart-pos-v122-release-1';
+// SMART-POS service worker 1.0.21 (มี Backup/Restore)
+const CACHE = 'smart-pos-v122-release-4';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './src/styles/sale.css', './src/app.js', './src/features/auth-screen.js', './src/ui/a11y.js', './src/features/cart.js', './src/features/purchasing.js', './src/core/config.js', './src/core/device.js',
@@ -11,7 +11,7 @@ const SHELL = [
   './src/data/idb.js', './src/data/repository.js', './src/data/state-rollback.js', './src/data/supabase.js',
   './src/services/sync-engine.js', './src/services/merge.js', './src/services/group-store.js',
   './src/services/sync-policy.js', './src/services/image-import.js', './src/services/error-log.js', './src/services/sound-effects.js',
-  './src/features/backup-serialize.js', './src/features/backup-stream.js', './src/features/backup-worker.js', './src/features/backup.js', './src/features/history.js', './src/features/auto-sale-groups.js'
+  './src/features/backup.js', './src/features/history.js', './src/features/auto-sale-groups.js'
 ];
 const CDN_HOSTS = ['unpkg.com', 'cdn.jsdelivr.net'];
 
