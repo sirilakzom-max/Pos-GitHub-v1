@@ -90,7 +90,7 @@ export function createProducts({
       (!statusFilter || (statusFilter === 'active' ? product.active !== false : product.active === false)) &&
       (!query || [product.name,product.code,variant.name,variant.barcode,variant.sku,...(product.tags || [])].some(value => String(value || '').toLocaleLowerCase('th').includes(query))) &&
       (!groupProductIds || groupProductIds.has(product.id)) &&
-      (!categoryId || (product.categoryIds || []).includes(categoryId)) &&
+      (!categoryId || (product.categoryIds || []).some(id => id === categoryId || state.categories.find(c => c.id === id)?.parentId === categoryId)) &&
       (priceFilter !== 'missing' || isMissingPrice(variant.price)) &&
       (costFilter !== 'missing' || isMissingPrice(variant.costPrice)) &&
       (!imageFilter || (imageFilter === 'has-image' ? !!String(variant.imageUrl || variant.imageLocalData || product.imageUrl || product.imageLocalData || '').trim() : !String(variant.imageUrl || variant.imageLocalData || product.imageUrl || product.imageLocalData || '').trim()))

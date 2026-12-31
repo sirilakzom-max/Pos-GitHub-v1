@@ -95,3 +95,26 @@ body:not(:has(#page-sale.active)) :is(.cart-fab,.cart-panel,.cart-backdrop){disp
   .picker td:nth-child(5)::before { content: "ทุน/หน่วย"; font-size: 12px; }
   .picker td .field { width: 100% !important; }
 }
+
+/* แถบค้นหา หมวดหมู่ และปุ่มตะกร้า ลอยล็อกใต้แถบบน */
+.sale-toolbar{position:sticky;top:var(--top-h,62px);z-index:18;background:#fff;border-radius:16px;padding:10px;margin-bottom:12px;box-shadow:0 8px 22px #312e8126;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.sale-toolbar>*{min-width:0}
+.sale-toolbar .row{flex-wrap:nowrap;margin:0}
+.sale-toolbar #sale-search{flex:1;min-width:0;flex-basis:auto;border:2px solid #7c3aed}
+.sale-toolbar .category-strip{min-width:0;padding:0;flex-wrap:nowrap}
+.sale-toolbar .chip{white-space:nowrap}
+.sale-toolbar .cart-fab{position:static;width:100%;justify-content:center;min-height:48px;background:linear-gradient(90deg,#ea580c,#db2777);box-shadow:none}
+@media screen and (min-width:1100px){body:has(#page-sale.active) .sale-toolbar .cart-fab{display:none}}
+
+/* ชุดสีสดใส */
+body{background:linear-gradient(180deg,#eef2ff,#fff7ed) fixed}
+.topbar{background:linear-gradient(90deg,#4338ca,#7c3aed 55%,#be185d)}
+.btn.primary{background:#6d28d9;color:#fff}
+#scan-open{background:#0f766e;color:#fff;border-color:#0f766e}
+#page-sale .chip{background:#f5f3ff;border-color:#c4b5fd;color:#3b0764}
+#page-sale .chip.active{background:#6d28d9;border-color:#6d28d9;color:#fff}
+#page-sale .product-card{border:1px solid #e9d5ff;border-top:4px solid #8b5cf6}
+#page-sale .product-card:nth-child(4n+2){border-top-color:#f97316}
+#page-sale .product-card:nth-child(4n+3){border-top-color:#14b8a6}
+#page-sale .product-card:nth-child(4n){border-top-color:#ec4899}
+.nav-btn.active{color:#6d28d9}

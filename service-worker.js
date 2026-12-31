@@ -1,9 +1,9 @@
 // หน้าที่ไฟล์: จัดการแคชและการใช้งานออฟไลน์
 // SMART-POS service worker 1.0.21 (มี Backup/Restore)
-const CACHE = 'smart-pos-v122-release-4';
+const CACHE = 'smart-pos-v122-release-9';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
-  './src/styles/sale.css', './src/app.js', './src/features/auth-screen.js', './src/ui/a11y.js', './src/features/cart.js', './src/features/purchasing.js', './src/core/config.js', './src/core/device.js',
+  './src/styles/sale.css', './src/app.js', './src/features/auth-screen.js', './src/ui/a11y.js', './src/features/cart.js', './src/features/purchasing.js', './src/features/product-picker.js', './src/features/category-presets.js', './src/core/config.js', './src/core/device.js',
   './src/features/sale-catalog.js', './src/features/sales.js', './src/features/products.js', './src/features/product-bulk.js', './src/features/product-groups.js', './src/features/product-similar.js', './src/features/product-editor.js', './src/features/product-actions.js', './src/features/product-import.js', './src/features/product-validation.js', './src/features/product-names.js', './src/features/product-table.js', './src/features/product-table-events.js', './src/features/product-health.js', './src/features/pin.js', './src/features/bill-history.js', './src/services/promptpay.js', './src/vendor/qrcode.js',
   './src/features/returns.js', './src/features/customer-payments.js', './src/features/supplier-payments.js', './src/features/cash-management.js',
   './src/features/product-form-helpers.js', './src/features/product-conflicts.js', './src/services/sync-remote.js',

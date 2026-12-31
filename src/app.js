@@ -16,6 +16,7 @@ import { loadLocalState, saveState, getState, pullMasterData, addProduct, addCus
 import { getSupabaseConfig, saveSupabaseConfig, getSupabase, getSession, signIn, signOut, bootstrapOwner } from './data/supabase.js';
 import { getDeviceId } from './core/device.js';
 import { enqueueOperation, flushSync, syncStatus, listQueuedOperations, retryQueuedOperation, removeQueuedOperation, pauseSync } from './services/sync-engine.js';
+import { addHardwareCategories, planCategories } from './features/category-presets.js';
 import { createBackup } from './features/backup.js';
 import { importImages } from './services/image-import.js';
 import { queueList, queueClear } from './data/idb.js';
@@ -505,57 +506,6 @@ function refreshHistoryIfVisible() {
   // ประวัติบิลโหลดเมื่อผู้ใช้เปิดหน้าประวัติ เพื่อลดการเรียกข้อมูลซ้ำ
 }
 
-// รองรับการปัดนิ้ว (Swipe) เพื่อเลื่อนเปิด/ปิดตะกร้าสินค้าบนมือถือและแท็บเล็ต
-function initCartSwipeGestures() {
-  const panel = $('cart-panel');
-  const fab = $('cart-fab');
-  if (!panel) return;
-  let startY = 0, startX = 0, dragging = false;
-
-  panel.addEventListener('touchstart', e => {
-    const lines = $('cart-lines');
-    // เริ่มลากปิดได้เมื่อรายการในตะกร้าเลื่อนอยู่บนสุดแล้ว หรือแตะบริเวณส่วนหัวตะกร้า
-    if (lines && lines.contains(e.target) && lines.scrollTop > 0) return;
-    startY = e.touches[0].clientY;
-    startX = e.touches[0].clientX;
-    dragging = true;
-  }, { passive: true });
-
-  panel.addEventListener('touchmove', e => {
-    if (!dragging) return;
-    const dy = e.touches[0].clientY - startY;
-    const dx = e.touches[0].clientX - startX;
-    if (window.innerWidth < 760 && dy > 0) {
-      panel.style.transition = 'none';
-      panel.style.transform = `translateY(${dy}px)`;
-    } else if (window.innerWidth >= 760 && window.innerWidth < 1100 && dx > 0) {
-      panel.style.transition = 'none';
-      panel.style.transform = `translateX(${dx}px)`;
-    }
-  }, { passive: true });
-
-  panel.addEventListener('touchend', e => {
-    if (!dragging) return;
-    dragging = false;
-    panel.style.transition = '';
-    panel.style.transform = '';
-    const dy = e.changedTouches[0].clientY - startY;
-    const dx = e.changedTouches[0].clientX - startX;
-    if ((window.innerWidth < 760 && dy > 90) || (window.innerWidth >= 760 && window.innerWidth < 1100 && dx > 90)) {
-      showCart(false);
-    }
-  });
-
-  // ปัดขึ้นที่ปุ่มตะกร้าลอยเพื่อเปิดตะกร้าได้ทันที
-  if (fab) {
-    let fabY = 0;
-    fab.addEventListener('touchstart', e => { fabY = e.touches[0].clientY; }, { passive: true });
-    fab.addEventListener('touchend', e => {
-      if (fabY - e.changedTouches[0].clientY > 30) showCart(true);
-    }, { passive: true });
-  }
-}
-
 async function init() {
   bindAuthControls({
     $, saveSupabaseConfig, signIn, loadLocalState, startApp, showMessage
@@ -575,9 +525,34 @@ async function init() {
   $('customer-filter').addEventListener('input', renderCustomers);
   $('bill-history-open').onclick = () => billHistory.open().catch(error => showError(error));
   $('cart-fab').onclick = () => showCart(true);
+  // แถบค้นหาลอยต่อจากแถบบน ซึ่งสูงไม่เท่ากันในแต่ละอุปกรณ์
+  const topbar = document.querySelector('.topbar');
+  new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', `${topbar.offsetHeight}px`)).observe(topbar);
+  $('category-auto').onclick = async () => {
+    try {
+      const plan = planCategories(state.products, state.categories);
+      if (!plan.length) return alert('ไม่มีสินค้าที่จัดหมวดเพิ่มได้ (ต้องเพิ่มหมวดหมู่มาตรฐานก่อน)');
+      const sample = plan.slice(0, 8).map(r => `• ${r.product.name} → ${state.categories.find(c => c.id === r.categoryId).name}`).join('\n');
+      if (!confirm(`จะจัดหมวดให้ ${plan.length} จาก ${state.products.length} สินค้า ตัวอย่าง:\n${sample}\nดำเนินการต่อหรือไม่?`)) return;
+      const products = plan.map(r => Object.assign(r.product, { categoryIds: r.categoryIds, dirty: true }));
+      await saveState({ products, meta:false });
+      bumpDataVersion(); renderSettings(); renderCategories();
+      alert(`จัดหมวดแล้ว ${products.length} สินค้า`);
+      await safeSync();
+    } catch (error) { showError(error); }
+  };
+  $('category-preset').onclick = async () => {
+    try {
+      const added = addHardwareCategories(state.categories, addCategory);
+      if (!added.length) return alert('มีหมวดหมู่มาตรฐานครบแล้ว');
+      await saveState({ categories:added, meta:false });
+      bumpDataVersion(); renderSettings(); renderCategories(); renderSaleProducts();
+      alert(`เพิ่มหมวดหมู่ ${added.length} รายการ`);
+      await safeSync();
+    } catch (error) { showError(error); }
+  };
   $('cart-close').onclick = () => showCart(false);
   $('cart-backdrop').onclick = () => showCart(false);
-  initCartSwipeGestures();
   $('cart-discount').addEventListener('input', renderCart);
   $('cash-received').addEventListener('input', updatePaymentFields);
   $('pay-method').addEventListener('change', updatePaymentFields);
@@ -806,8 +781,8 @@ async function init() {
   }
 
   $('scan-open').onclick = () => openBarcodeScanner();
-  if ($('category-left')) $('category-left').onclick = () => $('sale-categories').querySelector('.root-category-strip')?.scrollBy({ left:-200, behavior:'smooth' });
-  if ($('category-right')) $('category-right').onclick = () => $('sale-categories').querySelector('.root-category-strip')?.scrollBy({ left:200, behavior:'smooth' });
+  $('category-left').onclick = () => $('sale-categories').scrollBy({ left:-180, behavior:'smooth' });
+  $('category-right').onclick = () => $('sale-categories').scrollBy({ left:180, behavior:'smooth' });
   $('sale-customer').addEventListener('change', updatePaymentFields);
   window.addEventListener('online', () => { setNetworkState(); safeSync().then(() => refreshFromServer()); });
   window.addEventListener('offline', setNetworkState);
