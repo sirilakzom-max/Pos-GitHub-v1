@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="SMART-POS">
-  <meta name="description" content="SMART-POS v1.0.22 โปรแกรมขายสินค้า">
-  <title>SMART-POS v1.0.22</title>
+  <meta name="description" content="SMART-POS v1.0.23 โปรแกรมขายสินค้า">
+  <title>SMART-POS v1.0.23</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -89,7 +89,7 @@
 <body>
   <div id="auth-screen" class="auth-wrap">
     <div class="card stack">
-      <div><div class="brand" style="color:#172554;font-size:23px">SMART-POS <span style="color:#2563eb">v1.0.22</span></div><div class="muted" style="font-size:13px">ระบบขายสินค้า • เจ้าของร้าน</div></div>
+      <div><div class="brand" style="color:#172554;font-size:23px">SMART-POS <span style="color:#2563eb">v1.0.23</span></div><div class="muted" style="font-size:13px">ระบบขายสินค้า • เจ้าของร้าน</div></div>
       <div id="auth-config" class="stack">
         <label class="stack"><span class="muted">Supabase Project URL</span><input id="cfg-url" class="field" placeholder="https://xxxx.supabase.co" autocomplete="url"></label>
         <label class="stack"><span class="muted">Supabase anon / publishable key</span><input id="cfg-key" class="field" placeholder="eyJ..." autocomplete="off"></label>
@@ -106,7 +106,7 @@
   </div>
 
   <div id="app-shell" class="hidden">
-    <header class="topbar"><div><div class="brand">SMART-POS <span style="color:#93c5fd">v1.0.22</span></div><div class="subtle" id="store-label">ระบบขายสินค้า</div></div><div class="row"><span><i id="network-dot" class="online"></i><span id="network-label" class="subtle">กำลังตรวจสอบ</span></span><button class="btn small" id="sync-now">ซิงก์</button></div></header>
+    <header class="topbar"><div><div class="brand">SMART-POS <span style="color:#93c5fd">v1.0.23</span></div><div class="subtle" id="store-label">ระบบขายสินค้า</div></div><div class="row"><span><i id="network-dot" class="online"></i><span id="network-label" class="subtle">กำลังตรวจสอบ</span></span><button class="btn small" id="sync-now">ซิงก์</button></div></header>
     <main>
       <section id="page-sale" class="page active">
         <div class="section-head"><h1>ขายสินค้า</h1><div class="row"><label class="row muted" style="font-size:12px;white-space:nowrap">แสดง
@@ -176,7 +176,8 @@
       <section id="page-analyzer" class="page">
         <div class="section-head"><h1>วิเคราะห์และจัดการข้อมูล</h1></div>
         <div class="stack">
-          <div class="card stack"><b>เงินสด</b><button class="btn" id="cash-entry-add" type="button">บันทึกรายรับ/รายจ่าย</button></div>\n          <div class="card stack"><b>ตรวจและแก้ไขข้อมูลสินค้าในเครื่อง</b><button class="btn" id="audit-products">ตรวจข้อมูล</button><div id="audit-results" class="stack"></div></div>
+          <div class="card stack"><b>เงินสด</b><button class="btn" id="cash-entry-add" type="button">บันทึกรายรับ/รายจ่าย</button></div>
+          <div class="card stack"><b>ตรวจและแก้ไขข้อมูลสินค้าในเครื่อง</b><button class="btn" id="audit-products">ตรวจข้อมูล</button><div id="audit-results" class="stack"></div></div>
           <div class="card stack"><b>แจ้งเตือนข้อผิดพลาด</b><div id="error-center" class="stack"></div><div class="row"><button class="btn grow" id="error-sync">จัดการรายการซิงก์</button><button class="btn grow" id="error-clear">ล้างประวัติ</button></div></div>
           <div class="card stack"><b>ข้อมูลสินค้า</b><div class="row" style="flex-wrap:wrap"><button class="btn" id="product-import">นำเข้า CSV</button><button class="btn" id="product-export">ส่งออก CSV</button><button class="btn green" id="image-import">🖼 นำเข้ารูป</button></div><input id="product-import-file" type="file" accept=".csv,text/csv" hidden><input id="image-import-file" type="file" multiple accept=".zip,image/*" hidden></div>
         </div>

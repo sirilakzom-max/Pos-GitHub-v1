@@ -11,7 +11,8 @@ import { createCart } from './features/cart.js';
 import { showError, logError, getErrors, clearErrors, onErrorsChange } from './services/error-log.js';
 import { APP_VERSION, SCHEMA_VERSION, money, newId, roundMoney, todayKey } from './core/config.js';
 import { clearGroups, groupsDirty, readGroups, writeGroups } from './services/group-store.js';
-import { requirePin } from './features/pin.js';
+import { requirePin, promptPin } from './features/pin.js';
+import { needsServerRefresh, revertOperation } from './features/queue-discard.js';
 import { loadLocalState, saveState, getState, pullMasterData, addProduct, addCustomer, addSupplier, addCategory, addToCart, cartTotals, prepareLocalSale, commitSaleTransaction, commitOperationState, getDataVersion, bumpDataVersion, validateCartQuantity, pruneSyncedBills } from './data/repository.js';
 import { getSupabaseConfig, saveSupabaseConfig, getSupabase, getSession, signIn, signOut, bootstrapOwner } from './data/supabase.js';
 import { getDeviceId } from './core/device.js';
@@ -251,7 +252,7 @@ async function openSyncFailureManager() {
   for (const operation of operations) {
     const row = document.createElement('div'); row.className = 'card stack';
     const title = operation.type === 'sale' ? `บิล ${operation.billNumber}` : operation.type === 'return' ? `คืนสินค้าบิล ${operation.args.p_bill_id}` : ['cash-entry','customer-payment'].includes(operation.type) ? 'รายการเงินสด / รับชำระหนี้' : 'รายการข้อมูล';
-    row.innerHTML = `<b>${esc(title)}</b><div class="notice error">${esc(operation.lastError || 'ไม่ทราบสาเหตุ')}</div><div class="row"><button class="btn primary grow" data-retry="${esc(operation.id)}">ลองซิงก์ใหม่</button>${['sale','cash-entry','customer-payment','return'].includes(operation.type) ? `<button class="btn danger" data-discard="${esc(operation.id)}">ยกเลิก</button>` : ''}</div>`;
+    row.innerHTML = `<b>${esc(title)}</b><div class="notice error">${esc(operation.lastError || 'ไม่ทราบสาเหตุ')}</div><div class="row"><button class="btn primary grow" data-retry="${esc(operation.id)}">ลองซิงก์ใหม่</button><button class="btn danger" data-discard="${esc(operation.id)}">ยกเลิก</button></div>`;
     list.appendChild(row);
   }
   list.querySelectorAll('[data-retry]').forEach(button => button.onclick = async () => {
@@ -262,52 +263,15 @@ async function openSyncFailureManager() {
   list.querySelectorAll('[data-discard]').forEach(button => button.onclick = async () => {
     const operation = operations.find(item => item.id === button.dataset.discard);
     if (!operation || !confirm('ยกเลิกรายการนี้หรือไม่? รายการจะไม่ถูกส่งไป Supabase')) return;
+    const refresh = needsServerRefresh(operation.type);
+    if (refresh && !navigator.onLine) return alert('การยกเลิกรายการนี้ต้องออนไลน์ เพื่อดึงข้อมูลจริงกลับมา');
     if (operation.type === 'sale' && !confirm('บิลนี้อาจรับเงินและส่งของไปแล้ว การยกเลิกจะลบบิลออกจากเครื่อง ยืนยันหรือไม่?')) return;
     if (!await requirePin(state, 'ยกเลิกรายการค้างส่ง')) return;
-    const changes = { products:new Map(), customers:new Map(), salesHistory:new Map(), del:{ bills:[], cashEntries:[] } };
-    const stockOf = (variantId) => {
-      const product = state.products.find(p => p.variants.some(v => v.id === variantId));
-      return { product, variant:product?.variants.find(v => v.id === variantId) };
-    };
-    if (operation.type === 'sale') {
-      const bill = state.bills.find(row => row.billNumber === operation.billNumber);
-      if (bill) {
-        for (const item of bill.items) {
-          const { product, variant } = stockOf(item.variant_id);
-          const fraction = variant?.fractions?.find(f => f.id === item.fraction_id);
-          if (variant) { variant.stock = Number(variant.stock || 0) + (item.fraction_id ? Number(item.quantity) / Number(fraction?.ratio || 1) : Number(item.quantity)); changes.products.set(product.id, product); }
-        }
-        if (bill.method === 'CREDIT' && bill.customerId) {
-          const customer = state.customers.find(c => c.id === bill.customerId);
-          if (customer) { customer.debt = roundMoney(Math.max(0, Number(customer.debt || 0) - bill.total)); changes.customers.set(customer.id, customer); }
-        }
-        state.bills = state.bills.filter(row => row !== bill);
-        changes.del.bills.push(bill.id);
-      }
-    } else if (operation.type === 'cash-entry') {
-      state.cashEntries = state.cashEntries.filter(row => row.id !== operation.localId);
-      changes.del.cashEntries.push(operation.localId);
-    } else if (operation.type === 'customer-payment') {
-      const customer = state.customers.find(row => row.id === operation.args.p_customer_id);
-      if (customer) { customer.debt = roundMoney(Number(customer.debt || 0) + Number(operation.args.p_amount || 0)); changes.customers.set(customer.id, customer); }
-      state.cashEntries = state.cashEntries.filter(row => row.id !== operation.localId);
-      changes.del.cashEntries.push(operation.localId);
-    } else if (operation.type === 'return') {
-      state.pendingReturns = state.pendingReturns.filter(row => row.returnRef !== operation.args.p_return_ref);
-      const bill = state.salesHistory.find(row => row.id === operation.args.p_bill_id);
-      for (const item of operation.args.p_items || []) {
-        const billItem = bill?.bill_items?.find(row => row.id === item.bill_item_id);
-        if (billItem) billItem.returned_quantity = Math.max(0, Number(billItem.returned_quantity || 0) - Number(item.quantity || 0));
-        const { product, variant } = stockOf(item.variant_id);
-        const fraction = variant?.fractions?.find(f => f.id === item.fraction_id);
-        if (variant) { variant.stock = Number(variant.stock || 0) - (item.fraction_id ? Number(item.quantity) / Number(fraction?.ratio || 1) : Number(item.quantity)); changes.products.set(product.id, product); }
-      }
-      if (bill) {
-        if (bill.bill_items.every(item => Number(item.returned_quantity || 0) >= Number(item.quantity))) bill.status = 'COMPLETED';
-        changes.salesHistory.set(bill.id, bill);
-      }
-    }
-    await commitOperationState(null, { products:[...changes.products.values()], customers:[...changes.customers.values()], salesHistory:[...changes.salesHistory.values()], del:changes.del, queueDelete:[operation.id] });
+    const changes = revertOperation(state, operation);
+    if (refresh) state.pullCursors = {}; // ถ้าดึงรอบนี้ไม่สำเร็จ รอบหน้าจะดึงเต็มเอง
+    await commitOperationState(null, { ...changes, queueDelete:[operation.id] });
+    bumpDataVersion();
+    if (refresh) await refreshFromServer({ force:true, throttleMs:0 });
     renderSaleProducts(); productManagement.renderProducts(); renderCustomers(); refreshHistoryIfVisible();
     await openSyncFailureManager();
   });
@@ -422,7 +386,7 @@ async function startApp() {
       } else if (!ownerCheck.data) {
         const name = prompt('ตั้งค่าครั้งแรก: ชื่อเจ้าของร้าน');
         if (!name) throw new Error('ยังไม่ได้ตั้งค่าบัญชีเจ้าของร้าน');
-        const pin = prompt('กำหนด PIN เจ้าของร้านอย่างน้อย 6 หลัก');
+        const pin = await promptPin('กำหนด PIN ใหม่ อย่างน้อย 6 หลัก');
         if (!pin || pin.length < 6) throw new Error('PIN ต้องมีอย่างน้อย 6 หลัก');
         await bootstrapOwner(name, pin);
       }

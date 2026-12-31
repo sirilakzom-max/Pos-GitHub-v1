@@ -84,3 +84,14 @@ test('owner PIN is verified against the stored hash', async () => {
   assert.equal(await verifyPin('000000', stored), false);
   assert.equal(await verifyPin('246810', ''), false);
 });
+
+test('queued sale waits until opening stock is seeded on the server', async () => {
+  const sale = { id:'s1', type:'sale', args:{ p_items:[{ variant_id:'v0' }] } };
+  const { calls, state } = setup({ products:1, failTable:'customers', queue:[sale] });
+  state.products[0].variants[0].stockSeeded = false;
+  state.customers = [{ id:'u', name:'x', dirty:true }];
+  await assert.rejects(flushSync());
+  assert.ok(!calls.some(c => c.rpc === 'create_sale'));
+  assert.equal(globalThis.fake.queue.length, 1);
+  state.syncPaused = true; // หยุดตัวตั้งเวลาลองซ้ำ ให้เทสต์จบได้
+});

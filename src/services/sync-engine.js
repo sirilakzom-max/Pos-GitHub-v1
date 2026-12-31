@@ -27,6 +27,19 @@ function scheduleRetry(delayMs) {
   }, delayMs);
 }
 
+// สต็อกเริ่มต้นต้องขึ้นเซิร์ฟเวอร์ก่อนรายการที่ตัด/เพิ่มสต็อก ไม่เช่นนั้นการ seed รอบหลังจะทับยอดที่ขายไปแล้ว
+function waitsForStockSeed(state, args, masterError) {
+  const ids = new Set([args.p_variant_id, ...(args.p_items || []).map(item => item.variant_id)].filter(Boolean));
+  if (!ids.size) return false;
+  return state.products.some(product => (product.variants || []).some(variant => {
+    if (!ids.has(variant.id) || variant.stockSeeded) return false;
+    if (product.serverSynced) return true;
+    if (masterError) return false; // สินค้าส่งไม่ขึ้น: ให้กติกาลองซ้ำเดิมจัดการ
+    again = true; // สินค้าเพิ่งเพิ่มระหว่างซิงก์: รอรอบถัดไป
+    return true;
+  }));
+}
+
 export async function enqueueOperation(operation) { return queueAdd(operation); }
 
 import { one, upsertChunks, fetchUpdatedAt, fetchRows, checkProducts, mergeWithServer } from './sync-remote.js';
@@ -241,6 +254,7 @@ export async function flushSync() {
         break; // รักษาลำดับรายการธุรกรรม ไม่ข้ามงานก่อนหน้า
       }
       const args = operation.args || {};
+      if (waitsForStockSeed(state, args, masterError)) break;
       operation.tries = Number(operation.tries || 0) + 1;
       await queueUpdate(operation);
       try {

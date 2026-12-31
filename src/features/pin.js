@@ -9,7 +9,7 @@ export async function verifyPin(pin, stored) {
   return [...new Uint8Array(bits)].map(x => x.toString(16).padStart(2, '0')).join('') === hashHex;
 }
 
-function promptPin(action) {
+export function promptPin(action) {
   return new Promise(resolve => {
     const root = document.createElement('div');
     root.innerHTML = '<div class="modal" style="z-index:9999"><form class="modal-box stack"><b></b><input class="field" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN เจ้าของร้าน"><div class="row"><button type="button" class="btn grow">ยกเลิก</button><button type="submit" class="btn primary grow">ยืนยัน</button></div></form></div>';

@@ -501,14 +501,25 @@ export async function commitSaleTransaction(draft, operation) {
   ];
   await idbWrite(ops);
   state.bills.unshift(draft.bill);
+  // แก้ค่าในออบเจกต์เดิม ไม่สลับออบเจกต์ เพราะรอบซิงก์เบื้องหลังอาจถืออ้างอิงอยู่
+  const liveProducts = [], liveCustomers = [];
   for (const changed of draft.products) {
-    const index = state.products.findIndex(row => row.id === changed.id);
-    if (index >= 0) state.products[index] = changed;
+    const live = state.products.find(row => row.id === changed.id);
+    if (!live) continue;
+    for (const variant of changed.variants || []) {
+      const target = (live.variants || []).find(row => row.id === variant.id);
+      if (target) target.stock = variant.stock;
+    }
+    liveProducts.push(live);
   }
   for (const changed of draft.customers) {
-    const index = state.customers.findIndex(row => row.id === changed.id);
-    if (index >= 0) state.customers[index] = changed;
+    const live = state.customers.find(row => row.id === changed.id);
+    if (!live) continue;
+    live.debt = changed.debt;
+    liveCustomers.push(live);
   }
+  // เขียนซ้ำกันกรณีรอบซิงก์บันทึกค่าเก่าแทรกเข้ามา (บิลถูกบันทึกแล้ว จึงไม่โยนข้อผิดพลาด)
+  await idbWrite([{ store: 'products', put: liveProducts }, { store: 'customers', put: liveCustomers }]).catch(console.warn);
   state.cart = [];
   return { bill: draft.bill, operation: queueItem, products: draft.products, customers: draft.customers };
 }
