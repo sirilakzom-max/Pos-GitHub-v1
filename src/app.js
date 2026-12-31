@@ -138,13 +138,12 @@ function renderSettings() {
     }
     if (!confirm('ลบหมวดหมู่นี้?')) return;
     if (!await requirePin(state, 'ลบหมวดหมู่')) return;
-    state.categories = state.categories.filter(c => c.id !== id).map(c => c.parentId === id ? {...c,parentId:null,dirty:true} : c);
-    const touchedProducts = [];
-    state.products.forEach(p => { if ((p.categoryIds || []).includes(id)) { p.categoryIds = p.categoryIds.filter(x => x !== id); p.dirty = true; touchedProducts.push(p); } });
+    // คิวลบและการลบในเครื่องต้องอยู่ในทรานแซกชันเดียว (ด้านบนตรวจแล้วว่าไม่มีสินค้า/หมวดย่อยผูกอยู่)
+    try { await commitOperationState({ type:'delete-entity', args:{ p_kind:'category', p_id:id, p_note:'ลบหมวดหมู่จากหน้าตั้งค่า' } }, { del:{ categories:[id] }, meta:false }); }
+    catch (error) { showError(error); return; }
+    state.categories = state.categories.filter(c => c.id !== id);
     saleCatalog.clearCategory(id);
-    await enqueueOperation({ type:'delete-entity', args:{ p_kind:'category', p_id:id, p_note:'ลบหมวดหมู่จากหน้าตั้งค่า' } });
-    bumpDataVersion();
-    await saveState({ categories:true, products:touchedProducts, meta:false }); renderSettings(); renderCategories(); renderSaleProducts(); await safeSync();
+    bumpDataVersion(); renderSettings(); renderCategories(); renderSaleProducts(); await safeSync();
   }));
   $('device-info').textContent = `รหัสอุปกรณ์: ${getDeviceId()} · SMART-POS ${APP_VERSION}`;
 }
@@ -308,8 +307,7 @@ async function openSyncFailureManager() {
         changes.salesHistory.set(bill.id, bill);
       }
     }
-    await removeQueuedOperation(operation.id);
-    await saveState({ products:[...changes.products.values()], customers:[...changes.customers.values()], salesHistory:[...changes.salesHistory.values()], del:changes.del });
+    await commitOperationState(null, { products:[...changes.products.values()], customers:[...changes.customers.values()], salesHistory:[...changes.salesHistory.values()], del:changes.del, queueDelete:[operation.id] });
     renderSaleProducts(); productManagement.renderProducts(); renderCustomers(); refreshHistoryIfVisible();
     await openSyncFailureManager();
   });
@@ -493,11 +491,11 @@ salesOperations = createSales({
   modalForm, historyFeature, renderCustomers
 });
 ({ holdCurrentBill, recallHeldBill, submitSale } = salesOperations);
-const billHistory = createBillHistory({ $, esc, money, state, historyFeature, printReceipt: salesOperations.printReceipt, returnBill: id => returnBill(id), showError });
+const billHistory = createBillHistory({ $, esc, money, state, reportsFeature: historyFeature, printReceipt: salesOperations.printReceipt, returnBill: id => returnBill(id), showError });
 ({ receiveCustomerPayment } = createCustomerPayments({ state, newId, roundMoney, money, commitOperationState, saveState, renderCustomers, updateCustomerSelect, safeSync }));
-({ returnBill } = createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, historyFeature, renderSaleProducts, safeSync, refreshFromServer, refreshHistoryIfVisible: () => refreshHistoryIfVisible(), money }));
-({ addCashEntry } = createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshHistoryIfVisible: () => refreshHistoryIfVisible() }));
-({ payPayable } = createSupplierPayments({ state, newId, commitOperationState, saveState, safeSync, refreshHistoryIfVisible: () => refreshHistoryIfVisible(), renderPurchasing: () => renderPurchasing() }));
+({ returnBill } = createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, reportsFeature: historyFeature, renderSaleProducts, safeSync, refreshFromServer, refreshReportsIfVisible: () => refreshHistoryIfVisible(), money }));
+({ addCashEntry } = createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshHistoryIfVisible() }));
+({ payPayable } = createSupplierPayments({ state, newId, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshHistoryIfVisible(), renderPurchasing: () => renderPurchasing() }));
 
 ({ animateCart, showCart, renderCart, updatePaymentFields } = createCart({ $, cartTotals, esc, money, playSoundEffect, saveState, state, validateCartQuantity, notify }));
 ({ renderPurchasing, addSupplierDialog, receiveGoodsDialog } = createPurchasing({ $, addSupplier, commitOperationState, esc, getSupabase, getVariantRows, listQueuedOperations, logError, modalForm, money, newId, productManagement, renderSaleProducts, safeSync, saveState, state, payPayable }));
@@ -534,7 +532,7 @@ async function init() {
       if (!plan.length) return alert('ไม่มีสินค้าที่จัดหมวดเพิ่มได้ (ต้องเพิ่มหมวดหมู่มาตรฐานก่อน)');
       const sample = plan.slice(0, 8).map(r => `• ${r.product.name} → ${state.categories.find(c => c.id === r.categoryId).name}`).join('\n');
       if (!confirm(`จะจัดหมวดให้ ${plan.length} จาก ${state.products.length} สินค้า ตัวอย่าง:\n${sample}\nดำเนินการต่อหรือไม่?`)) return;
-      const products = plan.map(r => Object.assign(r.product, { categoryIds: r.categoryIds, dirty: true }));
+      const products = plan.map(r => Object.assign(r.product, { categoryIds: r.categoryIds, dirty: true, editRev: (r.product.editRev || 0) + 1 }));
       await saveState({ products, meta:false });
       bumpDataVersion(); renderSettings(); renderCategories();
       alert(`จัดหมวดแล้ว ${products.length} สินค้า`);
@@ -637,7 +635,7 @@ async function init() {
             btnName.onclick = async () => {
               const val = prompt('กรอกชื่อสินค้า:');
               if (!val || !val.trim()) return;
-              p.name = val.trim(); p.dirty = true;
+              p.name = val.trim(); p.dirty = true; p.editRev = (p.editRev || 0) + 1;
               await saveState({ products: [p], meta: false });
               bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
               await safeSync(); runAudit();
@@ -654,7 +652,7 @@ async function init() {
               const choice = prompt(`เลือกเลขหมวดหมู่สำหรับ "${p.name || 'สินค้า'}":\n${options}`);
               const idx = Number(choice) - 1;
               if (!Number.isInteger(idx) || !state.categories[idx]) return;
-              p.categoryIds = [state.categories[idx].id]; p.dirty = true;
+              p.categoryIds = [state.categories[idx].id]; p.dirty = true; p.editRev = (p.editRev || 0) + 1;
               await saveState({ products: [p], meta: false });
               bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
               await safeSync(); runAudit();
@@ -675,7 +673,7 @@ async function init() {
               v.price = priceNum;
               if (!Number.isFinite(Number(v.costPrice)) || Number(v.costPrice) < 0) v.costPrice = 0;
               if (!String(v.name || '').trim()) v.name = 'ปกติ';
-              p.dirty = true;
+              p.dirty = true; p.editRev = (p.editRev || 0) + 1;
               await saveState({ products: [p], meta: false });
               bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
               await safeSync(); runAudit();
@@ -696,9 +694,10 @@ async function init() {
           btnDel.textContent = 'ลบ';
           btnDel.onclick = async () => {
             if (!confirm(`ลบสินค้า "${p.name || '(ไม่มีชื่อ)'}" ออกจากระบบ?`)) return;
+            if (!await requirePin(state, 'ลบสินค้า')) return;
+            try { await commitOperationState({ type: 'delete-entity', args: { p_kind: 'product', p_id: p.id, p_note: 'ลบจากหน้าตรวจสุขภาพข้อมูล' } }, { del: { products: [p.id] }, meta: false }); }
+            catch (error) { showError(error); return; }
             state.products = state.products.filter(x => x.id !== p.id);
-            await enqueueOperation({ type: 'delete-entity', args: { p_kind: 'product', p_id: p.id, p_note: 'ลบจากหน้าตรวจสุขภาพข้อมูล' } });
-            await saveState({ products: true, meta: false });
             bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
             await safeSync(); runAudit();
           };

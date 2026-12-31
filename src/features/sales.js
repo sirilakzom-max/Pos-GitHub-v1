@@ -65,7 +65,7 @@ async function submitSale() {
         const product = state.products.find(p => p.variants.some(v => v.id === variantId));
         const variant = product?.variants.find(v => v.id === variantId);
         if (!variant) return notify('ไม่พบข้อมูลสต็อกสินค้ารายการนี้', 'warning');
-        if (Number(variant.stock || 0) < required) return notify(`สต็อกไม่เพียงพอ: ${product.name} (คงเหลือ ${variant.stock})`, 'warning');
+        if (Number(variant.stock || 0) + 1e-9 < required) return notify(`สต็อกไม่เพียงพอ: ${product.name} (คงเหลือ ${variant.stock})`, 'warning');
       }
     }
     const method = $('pay-method').value;

@@ -251,9 +251,19 @@ export function createProducts({
       if (subCategoryName) category = findOrAdd(subCategoryName, category.id);
       product.categoryIds = [category.id];
     }
+    // สินค้าที่แยกตามขนาด: จัดเข้ากลุ่ม (กลุ่มใช้แสดงผลเท่านั้น ไม่มีราคา/สต็อก)
+    const groups = structuredClone(getProductGroups());
+    for (const product of imported) {
+      const { groupName } = product;
+      delete product.groupName;
+      if (!groupName) continue;
+      let group = groups.find(item => normalizeName(item.name) === normalizeName(groupName));
+      if (!group) groups.push(group = { id:newId(), name:groupName, imageUrl:'', productIds:[] });
+      group.productIds.push(product.id);
+    }
     state.products.unshift(...imported);
     bumpDataVersion();
-    await saveState({ products:imported, categories:newCategories, meta:false }); renderCategories(); renderSettings(); renderProducts(); renderSaleProducts();
+    await saveState({ products:imported, categories:newCategories, meta:false }); saveProductGroups(groups); renderCategories(); renderSettings(); renderProducts(); renderSaleProducts();
     await safeSync();
     const waiting = imported.filter(product => !product.serverSynced).length;
     const uploadNote = waiting ? ` · ยังไม่ขึ้นฐานข้อมูล ${waiting} รายการ (บันทึกในเครื่องแล้ว ดูสาเหตุที่ปุ่มซิงก์)` : ' · ขึ้นฐานข้อมูลแล้ว';

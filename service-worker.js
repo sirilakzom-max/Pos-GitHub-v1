@@ -1,6 +1,6 @@
 // หน้าที่ไฟล์: จัดการแคชและการใช้งานออฟไลน์
 // SMART-POS service worker 1.0.21 (มี Backup/Restore)
-const CACHE = 'smart-pos-v122-release-9';
+const CACHE = 'smart-pos-v123-direct-2';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './src/styles/sale.css', './src/app.js', './src/features/auth-screen.js', './src/ui/a11y.js', './src/features/cart.js', './src/features/purchasing.js', './src/features/product-picker.js', './src/features/category-presets.js', './src/core/config.js', './src/core/device.js',
@@ -13,12 +13,18 @@ const SHELL = [
   './src/services/sync-policy.js', './src/services/image-import.js', './src/services/error-log.js', './src/services/sound-effects.js',
   './src/features/backup.js', './src/features/history.js', './src/features/auto-sale-groups.js'
 ];
+// ไลบรารีภายนอกต้องแคชตั้งแต่ติดตั้ง ไม่เช่นนั้นเปิดออฟไลน์หลังใช้ครั้งแรกไม่ได้
+const CDN_SHELL = [
+  'https://cdn.jsdelivr.net/npm/@zip.js/zip.js@2.7.52/dist/zip-full.min.js',
+  'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4',
+];
 const CDN_HOSTS = ['unpkg.com', 'cdn.jsdelivr.net'];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await Promise.allSettled(SHELL.map(url => cache.add(new Request(url, { cache: 'reload' }))));
+    await Promise.allSettled([...SHELL, ...CDN_SHELL].map(url => cache.add(new Request(url, { cache: 'reload' }))));
     await self.skipWaiting();
   })());
 });

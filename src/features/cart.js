@@ -14,7 +14,7 @@ function showCart(open = true) {
 function renderCart() {
   if (!(Number($('cart-discount').value || 0) >= 0)) $('cart-discount').value = '0';
   const totals = cartTotals($('cart-discount').value);
-  $('cart-count').textContent = state.cart.reduce((n, line) => n + line.qty, 0);
+  $('cart-count').textContent = Math.round(state.cart.reduce((n, line) => n + line.qty, 0) * 10000) / 10000;
   $('cart-total').textContent = money(totals.total);
   $('cart-subtotal').textContent = money(totals.subtotal);
   $('cart-grand').textContent = money(totals.total);

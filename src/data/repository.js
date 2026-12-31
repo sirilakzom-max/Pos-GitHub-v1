@@ -351,7 +351,8 @@ async function doPull(force) {
           const lv = localVariants.get(rv.id);
           return lv ? { ...rv, ...lv, stock: pend.stock.has(rv.id) ? lv.stock : rv.stock, openingStock: rv.openingStock, stockSeeded: rv.stockSeeded, updatedAt:rv.updatedAt } : rv;
         });
-        for (const lv of local.variants || []) if (!remote.variants.some(rv => rv.id === lv.id)) variants.push(lv);
+        // 1 สินค้า = 1 รุ่น (มี unique index): เติมรุ่นในเครื่องเฉพาะเมื่อเซิร์ฟเวอร์ยังไม่มีรุ่นเลย
+        if (!remote.variants.length) variants.push(...(local.variants || []));
         merged = { ...remote, ...local, variants };
       }
     }

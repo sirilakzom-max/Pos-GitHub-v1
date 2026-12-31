@@ -17,7 +17,7 @@ export function createProductGroups(ctx) {
     const groups = getProductGroups();
     const group = groups.find(item => item.id === groupId);
     if (!group) return;
-    const action = prompt(`จัดการกลุ่ม “${group.name}”\\nพิมพ์ 1 เปลี่ยนชื่อ, 2 นำสินค้าที่เลือกออกจากกลุ่ม, 3 ลบกลุ่ม (ไม่ลบสินค้า), 4 เปลี่ยน URL รูปการ์ด`);
+    const action = prompt(`จัดการกลุ่ม “${group.name}”\nพิมพ์ 1 เปลี่ยนชื่อ, 2 นำสินค้าที่เลือกออกจากกลุ่ม, 3 ลบกลุ่ม (ไม่ลบสินค้า), 4 เปลี่ยน URL รูปการ์ด`);
     if (action === '1') {
       const name = prompt('ชื่อกลุ่มใหม่', group.name)?.trim();
       if (!name) return;

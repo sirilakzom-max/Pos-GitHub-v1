@@ -58,6 +58,20 @@ test('a bad category does not block products or queued sales', async () => {
   assert.equal(globalThis.fake.queue.length, 0);
 });
 
+test('one rejected product does not block the others or lose its opening stock', async () => {
+  const { state } = setup({ products:3 });
+  for (const p of state.products) p.variants[0].stockSeeded = false;
+  const from = globalThis.fake.client.from;
+  globalThis.fake.client.from = table => {
+    const api = from(table);
+    return { ...api, upsert: rows => table === 'products' && rows.some(r => r.id === 'p1')
+      ? Promise.resolve({ error:{ message:'bad row', code:'23514' } }) : api.upsert(rows) };
+  };
+  await assert.rejects(flushSync(), /1 รายการ.*n1/);
+  assert.deepEqual(state.products.map(p => p.dirty), [false, true, false]);
+  assert.deepEqual(state.products.map(p => p.variants[0].stockSeeded), [true, false, true]);
+});
+
 test('nothing is sent while sync is paused after a restore', async () => {
   const { calls } = setup({ products:3, paused:true });
   await flushSync();

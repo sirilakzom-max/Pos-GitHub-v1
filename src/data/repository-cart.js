@@ -1,6 +1,7 @@
 // หน้าที่ไฟล์: ตรวจตะกร้า คำนวณยอด และเตรียมบิลขาย
 import { newId, roundMoney } from "../core/config.js";
 import { getState } from "./repository.js";
+import { variantLabel } from "../features/product-names.js";
 const roundStock = n => Math.round((Number(n) || 0) * 10000) / 10000;
 
 // ตรวจสต็อกรวมทุกหน่วยของ variant เดียวกันก่อนเปลี่ยนตะกร้า
@@ -64,7 +65,7 @@ export function prepareLocalSale({ billNumber, method, customerId, discount, use
   const totals = cartTotals(discount);
   const items = getState().cart.map(line => ({
     product_id: line.productId, variant_id: line.variantId, fraction_id: line.fractionId,
-    item_name: [line.name, line.variantName, line.fractionId ? `(${line.unitName})` : ''].filter(Boolean).join(' '),
+    item_name: [line.name, variantLabel(line.name, line.variantName), line.fractionId ? `(${line.unitName})` : ''].filter(Boolean).join(' '),
     quantity: line.qty, unit_price: line.price, returnedQuantity: 0, serverItemId: null
   }));
   const products = structuredClone(getState().products);
@@ -81,7 +82,7 @@ export function prepareLocalSale({ billNumber, method, customerId, discount, use
   if (getState().settings.preventNegativeStock) {
     for (const [variantId, required] of requiredByVariant) {
       const variant = products.flatMap(product => product.variants || []).find(row => row.id === variantId);
-      if (Number(variant?.stock || 0) < required) throw new Error(`สต็อกไม่เพียงพอ: ${variant?.name || variantId}`);
+      if (Number(variant?.stock || 0) + 1e-9 < required) throw new Error(`สต็อกไม่เพียงพอ: ${variant?.name || variantId}`);
     }
   }
   let customer = null;

@@ -769,6 +769,9 @@ create trigger guard_used_category_delete before delete on public.categories
 for each row execute function public.guard_used_category_delete();
 revoke all on function public.guard_used_category_delete() from public;
 
+-- 1 สินค้า มีได้รายการขาย/สต็อกเดียว (ขนาดอื่นให้สร้างเป็นสินค้าใหม่แล้วจัดกลุ่ม)
+create unique index if not exists product_variants_one_per_product on public.product_variants(product_id);
+
 notify pgrst, 'reload schema';
 commit;
 

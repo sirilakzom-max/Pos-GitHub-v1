@@ -2,7 +2,7 @@
 // ตั้งค่ากลางของโปรแกรม เช่น เวอร์ชัน รูปแบบตัวเลข และวันที่
 export const APP_VERSION = '1.0.22';
 // ชื่อฐานข้อมูลในเครื่องคงเดิมเพื่อให้ข้อมูลและคิวที่ค้างอยู่ยังอยู่ครบ (ย้ายข้อมูลอัตโนมัติตอนเปิดครั้งแรก)
-export const DB_NAME = 'smart-pos-v100';
+export const DB_NAME = 'smart-pos-direct-v1';
 export const DB_VERSION = 3;
 // ต้องตรงกับ pos_schema_version() ในฐานข้อมูล
 export const SCHEMA_VERSION = 104;

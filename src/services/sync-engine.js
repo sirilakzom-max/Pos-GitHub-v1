@@ -59,6 +59,77 @@ async function syncGroups(client) {
   return true;
 }
 
+// ส่งสินค้าหนึ่งชุด (สินค้า หมวดหมู่ รุ่น หน่วยย่อย) แล้วมาร์กว่าส่งแล้วเมื่อครบทุกขั้น
+async function pushProducts(client, dirtyProducts) {
+  // ส่ง snapshot คงที่: ถ้าผู้ใช้แก้สินค้าในระหว่างซิงก์ จะไม่ปะปนข้อมูลคนละรุ่นในคำขอเดียว
+  const sentSnapshots = new Map(dirtyProducts.map(product => [product, structuredClone(product)]));
+  const sentRevisions = new Map(dirtyProducts.map(product => [product, product.editRev || 0]));
+  const products = dirtyProducts.map(product => {
+    const snapshot = sentSnapshots.get(product);
+    return {
+      id:snapshot.id, sku:snapshot.code || null, name:snapshot.name,
+      min_stock_alert:Number(snapshot.minStockAlert || 0), is_active:snapshot.active !== false, tags:snapshot.tags || []
+    };
+  });
+  // รูปสินค้าเป็นข้อมูลเฉพาะอุปกรณ์: ไม่ส่งข้อมูลรูปไปยัง Supabase
+  await upsertChunks(client, 'products', products);
+
+  // เก็บ timestamp ของแถวแม่ทันทีหลัง upsert เพื่อไม่ตีความการเขียนของเครื่องตัวเองเป็น conflict
+  const productIds = dirtyProducts.map(product => product.id);
+  const productUpdated = await fetchUpdatedAt(client, 'products', productIds);
+  for (const product of dirtyProducts) {
+    product.serverSynced = true;
+    if (productUpdated.has(product.id)) product.serverUpdatedAt = productUpdated.get(product.id);
+  }
+  await saveState({ products:dirtyProducts, meta:false });
+
+  // ลบ+ใส่ลิงก์หมวดหมู่ใหม่ใน RPC เดียวต่อชุด; ใช้ snapshot ไม่อ่านค่าที่ผู้ใช้อาจเพิ่งแก้ระหว่างส่ง
+  for (let i = 0; i < dirtyProducts.length; i += 100) {
+    const chunk = dirtyProducts.slice(i, i + 100);
+    const { error: linkError } = await client.rpc('replace_product_links', {
+      p_product_ids: chunk.map(product => product.id),
+      p_links: chunk.flatMap(product => (sentSnapshots.get(product).categoryIds || []).map(categoryId => ({ product_id:product.id, category_id:categoryId })))
+    });
+    if (linkError) throw linkError;
+  }
+  const variants = dirtyProducts.flatMap(product => (sentSnapshots.get(product).variants || []).map(variant => ({
+    id:variant.id, product_id:product.id, variant_name:variant.name || 'ปกติ', barcode:variant.barcode || null,
+    sku:variant.sku || null, price:Number(variant.price || 0),
+    ...(!variant.stockSeeded || variant.costEdited ? { cost_price:Number(variant.stockSeeded ? variant.costPrice : (variant.openingCostPrice ?? variant.costPrice ?? 0)) } : {}),
+    is_active:variant.active !== false
+  })));
+  await upsertChunks(client, 'product_variants', variants.filter(row => 'cost_price' in row));
+  await upsertChunks(client, 'product_variants', variants.filter(row => !('cost_price' in row)));
+
+  // เก็บ timestamp ของรุ่นสินค้าทันทีหลัง upsert เช่นกัน
+  const variantIds = variants.map(variant => variant.id);
+  const variantUpdated = await fetchUpdatedAt(client, 'product_variants', variantIds);
+  for (const product of dirtyProducts) for (const variant of product.variants || []) {
+    if (variantUpdated.has(variant.id)) variant.updatedAt = variantUpdated.get(variant.id);
+  }
+  await saveState({ products:dirtyProducts, meta:false });
+
+  const fractions = dirtyProducts.flatMap(product => (sentSnapshots.get(product).variants || []).flatMap(variant => (variant.fractions || []).map(fraction => ({
+    id:fraction.id, variant_id:variant.id, fraction_name:fraction.name, quantity_ratio:Number(fraction.ratio), price:Number(fraction.price || 0), barcode:fraction.barcode || null
+  }))));
+  // แทนที่หน่วยย่อยทั้งชุดของรุ่นที่ส่ง: หน่วยที่ลบในเครื่องจะถูกลบบนเซิร์ฟเวอร์ด้วย
+  for (let i = 0; i < variantIds.length; i += 100) {
+    const chunk = variantIds.slice(i, i + 100), wanted = new Set(chunk);
+    const { error: fractionError } = await client.rpc('replace_product_fractions', { p_variant_ids: chunk, p_fractions: fractions.filter(f => wanted.has(f.variant_id)) });
+    if (fractionError) throw fractionError;
+  }
+
+  for (const product of dirtyProducts) {
+    product.dirty = (product.editRev || 0) !== sentRevisions.get(product);
+    product.serverSynced = true;
+    // ไม่แก้ imageUrl/imageLocalData ที่อยู่ในเครื่อง และไม่เก็บ URL รูปจากเซิร์ฟเวอร์
+    product.imageRemoteUrl = '';
+    product.syncBase = productDef(sentSnapshots.get(product));
+    if (!product.dirty) for (const variant of product.variants || []) delete variant.costEdited;
+  }
+  await saveState({ products:dirtyProducts, meta:false });
+}
+
 // ส่งข้อมูลหลักที่แก้ในเครื่องขึ้นเซิร์ฟเวอร์ แล้วบันทึกเฉพาะแถวที่สถานะเปลี่ยน
 // คืนค่า true ถ้ามีการส่งอะไรขึ้นไปจริง
 async function syncMasterData(client) {
@@ -85,75 +156,25 @@ async function syncMasterData(client) {
     }
   }
   dirtyProducts = await checkProducts(client, dirtyProducts);
+  const failedProducts = new Map();
   if (dirtyProducts.length) {
-    // ส่ง snapshot คงที่: ถ้าผู้ใช้แก้สินค้าในระหว่างซิงก์ จะไม่ปะปนข้อมูลคนละรุ่นในคำขอเดียว
-    const sentSnapshots = new Map(dirtyProducts.map(product => [product, structuredClone(product)]));
-    const sentRevisions = new Map(dirtyProducts.map(product => [product, product.editRev || 0]));
-    const products = dirtyProducts.map(product => {
-      const snapshot = sentSnapshots.get(product);
-      return {
-        id:snapshot.id, sku:snapshot.code || null, name:snapshot.name,
-        min_stock_alert:Number(snapshot.minStockAlert || 0), is_active:snapshot.active !== false, tags:snapshot.tags || []
-      };
-    });
-    // รูปสินค้าเป็นข้อมูลเฉพาะอุปกรณ์: ไม่ส่งข้อมูลรูปไปยัง Supabase
-    await upsertChunks(client, 'products', products);
-
-    // เก็บ timestamp ของแถวแม่ทันทีหลัง upsert เพื่อไม่ตีความการเขียนของเครื่องตัวเองเป็น conflict
-    const productIds = dirtyProducts.map(product => product.id);
-    const productUpdated = await fetchUpdatedAt(client, 'products', productIds);
-    for (const product of dirtyProducts) {
-      product.serverSynced = true;
-      if (productUpdated.has(product.id)) product.serverUpdatedAt = productUpdated.get(product.id);
+    try {
+      await pushProducts(client, dirtyProducts);
+      sentAny = true;
+    } catch (error) {
+      if (isRetryableSyncError(error)) throw error;
+      // ฐานข้อมูลปฏิเสธชุดนี้: ส่งทีละรายการ ให้รายการที่ดีไปต่อได้
+      let succeeded = 0;
+      for (const product of dirtyProducts) {
+        try { await pushProducts(client, [product]); succeeded++; sentAny = true; }
+        catch (single) {
+          if (isRetryableSyncError(single)) throw single;
+          failedProducts.set(product.id, `${product.name}: ${describeSyncError(single)}`);
+          // พังติดกันตั้งแต่ต้น แปลว่าเป็นปัญหาระบบ (สิทธิ์/สคีมา) ไม่ใช่ข้อมูลรายตัว
+          if (!succeeded && failedProducts.size >= 5) throw single;
+        }
+      }
     }
-    await saveState({ products:dirtyProducts, meta:false });
-
-    // ลบ+ใส่ลิงก์หมวดหมู่ใหม่ใน RPC เดียวต่อชุด; ใช้ snapshot ไม่อ่านค่าที่ผู้ใช้อาจเพิ่งแก้ระหว่างส่ง
-    for (let i = 0; i < dirtyProducts.length; i += 100) {
-      const chunk = dirtyProducts.slice(i, i + 100);
-      const { error: linkError } = await client.rpc('replace_product_links', {
-        p_product_ids: chunk.map(product => product.id),
-        p_links: chunk.flatMap(product => (sentSnapshots.get(product).categoryIds || []).map(categoryId => ({ product_id:product.id, category_id:categoryId })))
-      });
-      if (linkError) throw linkError;
-    }
-    const variants = dirtyProducts.flatMap(product => (sentSnapshots.get(product).variants || []).map(variant => ({
-      id:variant.id, product_id:product.id, variant_name:variant.name || 'ปกติ', barcode:variant.barcode || null,
-      sku:variant.sku || null, price:Number(variant.price || 0),
-      ...(!variant.stockSeeded || variant.costEdited ? { cost_price:Number(variant.stockSeeded ? variant.costPrice : (variant.openingCostPrice ?? variant.costPrice ?? 0)) } : {}),
-      is_active:variant.active !== false
-    })));
-    await upsertChunks(client, 'product_variants', variants.filter(row => 'cost_price' in row));
-    await upsertChunks(client, 'product_variants', variants.filter(row => !('cost_price' in row)));
-
-    // เก็บ timestamp ของรุ่นสินค้าทันทีหลัง upsert เช่นกัน
-    const variantIds = variants.map(variant => variant.id);
-    const variantUpdated = await fetchUpdatedAt(client, 'product_variants', variantIds);
-    for (const product of dirtyProducts) for (const variant of product.variants || []) {
-      if (variantUpdated.has(variant.id)) variant.updatedAt = variantUpdated.get(variant.id);
-    }
-    await saveState({ products:dirtyProducts, meta:false });
-
-    const fractions = dirtyProducts.flatMap(product => (sentSnapshots.get(product).variants || []).flatMap(variant => (variant.fractions || []).map(fraction => ({
-      id:fraction.id, variant_id:variant.id, fraction_name:fraction.name, quantity_ratio:Number(fraction.ratio), price:Number(fraction.price || 0), barcode:fraction.barcode || null
-    }))));
-    // แทนที่หน่วยย่อยทั้งชุดของรุ่นที่ส่ง: หน่วยที่ลบในเครื่องจะถูกลบบนเซิร์ฟเวอร์ด้วย
-    for (let i = 0; i < variantIds.length; i += 100) {
-      const chunk = variantIds.slice(i, i + 100), wanted = new Set(chunk);
-      const { error: fractionError } = await client.rpc('replace_product_fractions', { p_variant_ids: chunk, p_fractions: fractions.filter(f => wanted.has(f.variant_id)) });
-      if (fractionError) throw fractionError;
-    }
-
-    for (const product of dirtyProducts) {
-      product.dirty = (product.editRev || 0) !== sentRevisions.get(product);
-      product.serverSynced = true;
-      // ไม่แก้ imageUrl/imageLocalData ที่อยู่ในเครื่อง และไม่เก็บ URL รูปจากเซิร์ฟเวอร์
-      product.imageRemoteUrl = '';
-      product.syncBase = productDef(sentSnapshots.get(product));
-      if (!product.dirty) for (const variant of product.variants || []) delete variant.costEdited;
-    }
-    await saveState({ products:dirtyProducts, meta:false });
-    sentAny = true;
   }
   if (dirtyCustomers.length) {
     dirtyCustomers = await mergeWithServer(client, 'customers', dirtyCustomers, r => ({ name: r.name, phone: r.phone || '', address: r.address || '', creditLimit: Number(r.credit_limit), active: r.is_active !== false }));
@@ -178,7 +199,8 @@ async function syncMasterData(client) {
     sentAny = true;
   }
 
-  const seedProducts = state.products.filter(p => (p.variants || []).some(v => !v.stockSeeded));
+  // ตั้งสต็อกเริ่มต้นเฉพาะสินค้าที่ขึ้นฐานแล้ว ไม่เช่นนั้นจะถูกมาร์กว่าตั้งแล้วทั้งที่ฐานยังไม่มีแถว
+  const seedProducts = state.products.filter(p => p.serverSynced && !failedProducts.has(p.id) && (p.variants || []).some(v => !v.stockSeeded));
   if (seedProducts.length) {
     const stockSeeds = seedProducts.flatMap(p => (p.variants || []).filter(v => !v.stockSeeded).map(v => ({ variant_id: v.id, stock: Number(v.openingStock ?? v.stock ?? 0) })));
     for (let i = 0; i < stockSeeds.length; i += 500) {
@@ -192,6 +214,7 @@ async function syncMasterData(client) {
   if (await syncGroups(client)) sentAny = true;
 
   if (categoryError) throw categoryError;
+  if (failedProducts.size) throw new Error(`ซิงก์สินค้าไม่สำเร็จ ${failedProducts.size} รายการ — ${[...failedProducts.values()].slice(0, 3).join(' · ')}`);
   return sentAny;
 }
 
@@ -279,7 +302,8 @@ export async function flushSync() {
         operation.lastError = describeSyncError(error);
         lastError = operation.lastError;
         // เก็บคำขอที่ผลลัพธ์อาจยังไม่แน่ชัดไว้ลองใหม่; ข้อผิดพลาดข้อมูล/สิทธิ์ให้เจ้าของตรวจสอบ
-        const retryable = masterError || isRetryableSyncError(error, operation.tries);
+        // ข้อมูลหลักพังอาจทำให้รายการนี้พังตาม จึงลองซ้ำแบบจำกัดครั้ง ไม่ให้ขวางคิวตลอดไป
+        const retryable = (masterError && operation.tries < CIRCUIT_THRESHOLD) || isRetryableSyncError(error, operation.tries);
         operation.status = retryable ? 'pending' : 'failed';
         if (retryable) {
           consecutiveTransientFailures++;

@@ -4,7 +4,7 @@ import { readGroups, writeGroups, groupsDirty, readGroupBase } from '../services
 import { requirePin } from './pin.js';
 
 const FORMAT = 'SMART-POS-BACKUP';
-const VERSION = 2;
+const VERSION = 3;
 const STORES = ['meta', ...Object.keys(TABLES), 'queue', 'images'];
 
 // JSON เก็บ Blob ไม่ได้ (รูปสินค้า, รูปใบส่งของในคิว) จึงแปลงเป็น base64

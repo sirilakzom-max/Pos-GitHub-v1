@@ -15,13 +15,25 @@ export function getEntrySize({ product, variant }) {
   return parseName(`x ${variantText}`).size || (variantText && variantText !== 'ปกติ' ? variantText : '');
 }
 
-export function buildAutomaticSaleGroups(entries) {
+export function buildAutomaticSaleGroups(entries, manualGroups = []) {
   autoSaleGroups.clear();
   const byNameAndPrefix = new Map();
   const byProduct = new Map();
   for (const entry of entries) {
     if (!byProduct.has(entry.product.id)) byProduct.set(entry.product.id, []);
     byProduct.get(entry.product.id).push(entry);
+  }
+  // กลุ่มที่เจ้าของจัดเองมาก่อน สินค้าที่อยู่ในกลุ่มแล้วไม่นำไปจัดอัตโนมัติซ้ำ
+  const groups = [];
+  for (const manual of manualGroups) {
+    const wanted = new Set(manual.productIds || []);
+    const members = entries.filter(entry => wanted.has(entry.product.id));
+    const ids = [...new Set(members.map(entry => entry.product.id))];
+    if (ids.length < 2) continue;
+    const group = { id:manual.id, name:manual.name, imageUrl:manual.imageUrl || '', productIds:ids, entries:members };
+    groups.push(group);
+    autoSaleGroups.set(group.id, group);
+    for (const id of ids) byProduct.delete(id);
   }
   for (const productEntries of byProduct.values()) {
     const product = productEntries[0].product;
@@ -34,7 +46,6 @@ export function buildAutomaticSaleGroups(entries) {
     byNameAndPrefix.get(key).push({ product, entries:productEntries, number:Number(match[2]) });
   }
 
-  const groups = [];
   for (const candidates of byNameAndPrefix.values()) {
     if (candidates.length < 2) continue;
     candidates.sort((a,b) => a.number - b.number);

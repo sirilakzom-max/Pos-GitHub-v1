@@ -42,29 +42,58 @@ export function parseProductCsv(text, existingProducts, makeId, roundMoneyValue)
   };
   if (idx.name < 0) throw new Error('CSV ต้องมีคอลัมน์ ชื่อสินค้า');
   const grouped = new Map();
+  // 1 ขนาด = 1 สินค้า: ชื่อเดียวกันหลายแถว จะแยกเป็นหลายสินค้าแล้วจัดเข้ากลุ่มเดียวกัน
+  const cellAt = (row, column) => column < 0 ? '' : String(row[column] || '').trim();
+  const familyKey = row => normalizeName(cellAt(row, idx.name));
+  // ขนาดในไฟล์อาจมาเป็น "ชื่อสินค้า 4cm - ปกติ" ให้เหลือเฉพาะ "4cm"
+  const sizeOf = (row, baseName) => {
+    let size = cellAt(row, idx.variant).replace(/(^|\s*[-–:])\s*ปกติ$/, '').trim();
+    if (size.toLocaleLowerCase('th').startsWith(baseName.toLocaleLowerCase('th'))) size = size.slice(baseName.length).replace(/^\s*[-–:]?\s*/, '');
+    return size;
+  };
+  const codeUse = new Map();
+  for (const row of rows) { const k = `${familyKey(row)}::${cellAt(row, idx.code)}`; codeUse.set(k, (codeUse.get(k) || 0) + 1); }
+  const fileCodes = new Set(rows.map(row => cellAt(row, idx.code).toLocaleLowerCase('th')));
+  const familySize = new Map(), familySeen = new Map(), usedNames = new Set(), duplicates = [];
+  for (const row of rows) familySize.set(familyKey(row), (familySize.get(familyKey(row)) || 0) + 1);
   const importedCodes = new Set();
   const importedBarcodes = new Set();
   const existingCodes = new Set(existingProducts.map(product => String(product.code || '').trim().toLocaleLowerCase('th')).filter(Boolean));
   const existingBarcodes = new Set(existingProducts.flatMap(product => (product.variants || []).flatMap(variant => [
     variant.barcode, variant.sku, ...(variant.fractions || []).map(fraction => fraction.barcode)
   ])).map(value => String(value || '').trim().toLocaleLowerCase('th')).filter(Boolean));
-  const existingKeys = new Set(existingProducts.map(product => `${String(product.code || '').trim().toLocaleLowerCase('th')}::${normalizeName(product.name)}`));
+  const existingNames = new Set(existingProducts.map(product => normalizeName(product.name)));
   const number = text => Number(text.replaceAll(',', ''));
   let missingCostCount = 0, zeroPriceCount = 0;
   for (const [rowIndex, row] of rows.entries()) {
-    const name = String(row[idx.name] || '').trim();
-    if (!name) continue;
-    const code = idx.code < 0 ? '' : String(row[idx.code] || '').trim();
+    const baseName = cellAt(row, idx.name);
+    if (!baseName) continue;
+    const baseCode = cellAt(row, idx.code), size = sizeOf(row, baseName);
+    const split = familySize.get(familyKey(row)) > 1;
+    const name = split && size && !normalizeName(baseName).endsWith(normalizeName(size)) ? `${baseName} ${size}` : baseName;
+    // รวบรวมแถวซ้ำทั้งหมดไว้แจ้งครั้งเดียว ไม่ต้องแก้ไฟล์ทีละแถว
+    if (usedNames.has(normalizeName(name))) { duplicates.push(`${name} (แถว ${rowIndex + 2})`); continue; }
+    usedNames.add(normalizeName(name));
+    // ชื่อที่มีในระบบแล้วจะถูกข้ามภายหลัง จึงไม่ต้องตรวจรหัส/บาร์โค้ดซ้ำ (นำเข้าไฟล์เดิมซ้ำได้ แม้สลับแถว)
+    const known = existingNames.has(normalizeName(name));
+    // เติมเลขท้ายรหัสเฉพาะเมื่อหลายขนาดใช้รหัสเดียวกัน
+    let code = baseCode;
+    const codeKey = `${familyKey(row)}::${baseCode}`;
+    if (baseCode && codeUse.get(codeKey) > 1) {
+      let part = familySeen.get(codeKey) || 0;
+      do { code = `${baseCode}-${++part}`; }
+      while (!known && (existingCodes.has(code.toLocaleLowerCase('th')) || fileCodes.has(code.toLocaleLowerCase('th'))));
+      familySeen.set(codeKey, part);
+    }
     const key = `${code}::${name}`;
     const normalizedCode = code.toLocaleLowerCase('th');
-    // ชื่อที่มีในระบบแล้วจะถูกข้ามภายหลัง จึงไม่ต้องตรวจรหัส/บาร์โค้ดซ้ำ (นำเข้าไฟล์เดิมซ้ำได้)
-    const known = existingKeys.has(`${normalizedCode}::${normalizeName(name)}`);
     if (!known && normalizedCode && !grouped.has(key)) {
       if (existingCodes.has(normalizedCode) || importedCodes.has(normalizedCode)) throw new Error(`รหัสสินค้าซ้ำในไฟล์หรือมีอยู่แล้วในระบบ: ${code} (แถว ${rowIndex + 2})`);
       importedCodes.add(normalizedCode);
     }
     if (!grouped.has(key)) grouped.set(key, { id:makeId(), code, name, imageUrl:'', imageLocalData:'', imageRemoteUrl:'', minStockAlert:0, active:true, dirty:true, serverSynced:false, categoryIds:[], variants:[] });
     const product = grouped.get(key);
+    if (split) product.groupName = baseName;
     const cell = column => column < 0 ? '' : String(row[column] || '').trim();
     if (cell(idx.tags)) product.tags = [...new Set(cell(idx.tags).split(/[,，]/).map(t => t.trim()).filter(Boolean))];
     if (cell(idx.category)) product.categoryName = cell(idx.category);
@@ -90,8 +119,9 @@ export function parseProductCsv(text, existingProducts, makeId, roundMoneyValue)
       throw new Error(`บาร์โค้ดซ้ำในไฟล์หรือมีอยู่แล้วในระบบ: ${barcode} (แถว ${rowIndex + 2})`);
     }
     if (!known && normalizedBarcode) importedBarcodes.add(normalizedBarcode);
-    product.variants.push({ id:makeId(), name:idx.variant < 0 ? 'ปกติ' : String(row[idx.variant] || 'ปกติ').trim(), barcode, sku:'', price:roundMoneyValue(price), costPrice:cost, openingCostPrice:cost, stock, openingStock:stock, stockSeeded:false, active:true, fractions:[] });
+    product.variants.push({ id:makeId(), name:size || 'ปกติ', barcode, sku:'', price:roundMoneyValue(price), costPrice:cost, openingCostPrice:cost, stock, openingStock:stock, stockSeeded:false, active:true, fractions:[] });
   }
+  if (duplicates.length) throw new Error(`สินค้าและขนาดซ้ำในไฟล์ ${duplicates.length} แถว กรุณาแก้ชื่อหรือขนาด: ${duplicates.slice(0, 20).join(', ')}${duplicates.length > 20 ? ' …' : ''}`);
   if (!grouped.size) throw new Error('ไม่พบแถวสินค้าที่ถูกต้องในไฟล์');
   return { products:[...grouped.values()], missingCostCount, zeroPriceCount };
 }
