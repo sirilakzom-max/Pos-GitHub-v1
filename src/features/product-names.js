@@ -16,3 +16,15 @@ export function splitExistingNames(imported, existing) {
     repeated: imported.filter(p => known.has(normalizeName(p.name)))
   };
 }
+
+// ไม่แสดงชื่อขนาด/รุ่นซ้ำหากอยู่ในชื่อสินค้าแล้ว
+export function variantLabel(productName, variantName) {
+  const v = String(variantName ?? '').trim();
+  if (!v || v === 'ปกติ') return '';
+  const normP = normalizeName(productName);
+  const normV = normalizeName(v);
+  if (!normV) return '';
+  const escaped = normV.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(^|[^\\d])${escaped}(?=$|[^\\d])`);
+  return re.test(normP) ? '' : v;
+}

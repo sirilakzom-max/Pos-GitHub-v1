@@ -81,7 +81,7 @@ export async function applyBackup(data, { ownerId, ownerPinHash }) {
   if (data.groups) writeGroups(data.groups.rows || [], { base: data.groups.base, dirty: data.groups.dirty });
 }
 
-export function createBackup({ $, state, pauseSync, todayKey, confirmOwner = requirePin }) {
+export function createBackup({ $, state, pauseSync, todayKey, confirmOwner = requirePin, listQueue = queueList, apply = applyBackup }) {
   async function downloadBackup() {
     const button = $('backup-data');
     button.disabled = true;
@@ -105,7 +105,7 @@ export function createBackup({ $, state, pauseSync, todayKey, confirmOwner = req
   async function restoreBackup(file) {
     const data = parseBackup(await file.text());
     const refusePending = async () => {
-      if ((await queueList()).length) throw new Error('มีรายการค้างซิงก์ในเครื่องนี้ กรุณาซิงก์ให้เสร็จก่อนกู้คืน');
+      if ((await listQueue()).length) throw new Error('มีรายการค้างซิงก์ในเครื่องนี้ กรุณาซิงก์ให้เสร็จก่อนกู้คืน');
     };
     await refusePending();
     if (!confirm('กู้คืนจากไฟล์นี้หรือไม่? ข้อมูลในเครื่องจะถูกแทนที่ ข้อมูลบน Supabase ยังไม่ถูกแก้ไข')) return false;
@@ -114,7 +114,7 @@ export function createBackup({ $, state, pauseSync, todayKey, confirmOwner = req
     await pauseSync();
     try {
       await refusePending();
-      await applyBackup(data, state);
+      await apply(data, state);
     } catch (error) { state.syncPaused = wasPaused; throw error; }
     return true;
   }

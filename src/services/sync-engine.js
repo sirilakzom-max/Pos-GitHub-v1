@@ -195,6 +195,16 @@ async function syncMasterData(client) {
   return sentAny;
 }
 
+function waitsForStockSeed(state, args, masterError) {
+  if (!masterError) return false;
+  const ids = new Set([
+    args?.p_variant_id,
+    ...((args?.p_items || []).map(item => item?.variant_id)),
+  ].filter(Boolean));
+  if (!ids.size) return false;
+  return (state.products || []).some(p => (p.variants || []).some(v => ids.has(v.id) && !v.stockSeeded));
+}
+
 export async function flushSync() {
   if (getState().syncPaused) return { sent: 0, pending: (await queueList()).length, paused: true };
   if (Date.now() < circuitUntil) return { sent: 0, pending: (await queueList()).length, coolingDown: true };
@@ -218,6 +228,7 @@ export async function flushSync() {
         break; // รักษาลำดับรายการธุรกรรม ไม่ข้ามงานก่อนหน้า
       }
       const args = operation.args || {};
+      if (waitsForStockSeed(state, args, masterError)) break;
       operation.tries = Number(operation.tries || 0) + 1;
       await queueUpdate(operation);
       try {

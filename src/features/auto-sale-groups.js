@@ -15,7 +15,7 @@ export function getEntrySize({ product, variant }) {
   return parseName(`x ${variantText}`).size || (variantText && variantText !== 'ปกติ' ? variantText : '');
 }
 
-export function buildAutomaticSaleGroups(entries) {
+export function buildAutomaticSaleGroups(entries, manualGroups = []) {
   autoSaleGroups.clear();
   const byNameAndPrefix = new Map();
   const byProduct = new Map();
@@ -56,6 +56,17 @@ export function buildAutomaticSaleGroups(entries) {
     groups.push(group);
     autoSaleGroups.set(id, group);
   }
-  return groups;
+  const usedIds = new Set();
+  const manual = [];
+  for (const mg of (manualGroups || [])) {
+    const idSet = new Set(mg.productIds || []);
+    const groupEntries = entries.filter(e => idSet.has(e.product.id));
+    if (groupEntries.length < 2) continue;
+    for (const id of idSet) usedIds.add(id);
+    const group = { id: mg.id, name: mg.name, imageUrl: mg.imageUrl || '', productIds: [...idSet], entries: groupEntries, manual: true };
+    manual.push(group);
+    autoSaleGroups.set(mg.id, group);
+  }
+  return [...manual, ...groups.filter(g => !g.productIds.some(id => usedIds.has(id)))];
 }
 

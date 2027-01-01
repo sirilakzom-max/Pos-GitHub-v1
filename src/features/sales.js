@@ -7,7 +7,7 @@ export function createSales(deps) {
   const { updateCustomerSelect,
     $, esc, state, newId, saveState, renderCart, showCart, money, cartTotals,
     notify, playSoundEffect, todayKey, getDeviceId,
-    prepareLocalSale, commitSaleTransaction, ownerId: getOwnerId, safeSync, renderSaleProducts,
+    prepareLocalSale, commitSaleTransaction, ownerId: getOwnerId, safeSync, syncStatus, renderSaleProducts,
   } = deps;
   let saleSubmitting = false;
 
@@ -87,13 +87,14 @@ async function submitSale() {
     });
     renderCart(); renderSaleProducts(); showCart(false);
     if (method === 'CREDIT') updateCustomerSelect();
-    $('sale-note').textContent = 'บันทึกในเครื่องแล้ว · กำลังซิงก์เบื้องหลัง';
+    $('sale-note').textContent = 'บันทึกในเครื่องแล้ว กำลังส่งข้อมูลขึ้นเซิร์ฟเวอร์';
     $('cart-discount').value = '0'; $('pay-method').value = 'CASH'; $('sale-customer').value = ''; $('cash-received').value = '';
     renderCart();
     printReceipt(bill, receivedAmount);
-    void safeSync();
-    $('sale-note').textContent = 'บันทึกในเครื่องแล้ว · ข้อมูลจะซิงก์อัตโนมัติ';
-    notify('บันทึกการขายเรียบร้อย');
+    safeSync().catch(() => {});
+    const status = await syncStatus();
+    $('sale-note').textContent = status.failed ? `บันทึกในเครื่องแล้ว · ซิงก์ไม่สำเร็จ ${status.failed} รายการ` : status.pending ? `บันทึกในเครื่องแล้ว · รอซิงก์ ${status.pending} รายการ` : 'บันทึกและซิงก์เรียบร้อย';
+    notify(status.failed ? 'บันทึกการขายแล้ว แต่มีรายการซิงก์ไม่สำเร็จ' : 'บันทึกการขายเรียบร้อย');
     playSoundEffect('success', state.settings.soundEnabled);
   } finally {
     saleSubmitting = false;
