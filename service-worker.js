@@ -1,6 +1,6 @@
 // หน้าที่ไฟล์: จัดการแคชและการใช้งานออฟไลน์
 // SMART-POS service worker 1.0.21 (มี Backup/Restore)
-const CACHE = 'smart-pos-v122-release-8';
+const CACHE = 'smart-pos-v122-release-9';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './src/styles/sale.css', './src/app.js', './src/features/auth-screen.js', './src/ui/a11y.js', './src/features/cart.js', './src/features/purchasing.js', './src/features/product-picker.js', './src/core/config.js', './src/core/device.js',
