@@ -42,9 +42,8 @@ export async function checkProducts(client, candidates) {
   if (!known.length) return candidates;
   const ids = known.map(p => p.id);
   const rows = await fetchRows(client, 'products', 'id', ids);
-  const variants = await fetchRows(client, 'product_variants', 'product_id', ids);
   const links = await fetchRows(client, 'product_categories', 'product_id', ids);
-  const fractions = variants.length ? await fetchRows(client, 'product_fractions', 'variant_id', variants.map(v => v.id)) : [];
+  const fractions = await fetchRows(client, 'product_fractions', 'product_id', ids);
   const byId = new Map(rows.map(r => [r.id, r]));
   const ready = candidates.filter(p => !p.serverSynced);
   const touched = [];
@@ -54,11 +53,19 @@ export async function checkProducts(client, candidates) {
     const server = {
       ...local, name: row.name, code: row.sku || '', minStockAlert: Number(row.min_stock_alert || 0), active: row.is_active !== false,
       categoryIds: links.filter(l => l.product_id === row.id).map(l => l.category_id), tags: Array.isArray(row.tags) ? row.tags : [],
-      variants: variants.filter(v => v.product_id === row.id).map(v => ({
-        id: v.id, name: v.variant_name, barcode: v.barcode || '', sku: v.sku || '', price: Number(v.price), costPrice: Number(v.cost_price),
-        active: v.is_active !== false, stock: Number(v.stock_quantity), stockSeeded: !!v.stock_seeded, updatedAt: v.updated_at,
-        fractions: fractions.filter(f => f.variant_id === v.id).map(f => ({ id: f.id, name: f.fraction_name, ratio: Number(f.quantity_ratio), price: Number(f.price), barcode: f.barcode || '' }))
-      })),
+      variants: [{
+        id: local.variants?.[0]?.id || row.id,
+        name: local.variants?.[0]?.name || 'ปกติ',
+        barcode: row.barcode || '',
+        sku: row.sku || '',
+        price: Number(row.price || 0),
+        costPrice: Number(row.cost_price || 0),
+        active: row.is_active !== false,
+        stock: Number(row.stock_quantity || 0),
+        stockSeeded: !!row.stock_seeded,
+        updatedAt: row.updated_at,
+        fractions: fractions.filter(f => f.product_id === row.id).map(f => ({ id: f.id, name: f.fraction_name, ratio: Number(f.quantity_ratio), price: Number(f.price), barcode: f.barcode || '' }))
+      }],
       dirty: false, serverUpdatedAt: row.updated_at
     };
     delete server.syncConflict;

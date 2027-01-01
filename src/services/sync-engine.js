@@ -91,13 +91,23 @@ async function syncMasterData(client) {
     const sentRevisions = new Map(dirtyProducts.map(product => [product, product.editRev || 0]));
     const products = dirtyProducts.map(product => {
       const snapshot = sentSnapshots.get(product);
+      const primary = snapshot.variants?.[0] || {};
+      const includeCost = !primary.stockSeeded || primary.costEdited;
       return {
-        id:snapshot.id, sku:snapshot.code || null, name:snapshot.name,
-        min_stock_alert:Number(snapshot.minStockAlert || 0), is_active:snapshot.active !== false, tags:snapshot.tags || []
+        id:snapshot.id,
+        sku:snapshot.code || primary.sku || null,
+        barcode:primary.barcode || null,
+        name:snapshot.name,
+        price:Number(primary.price || 0),
+        ...(includeCost ? { cost_price:Number(primary.stockSeeded ? primary.costPrice : (primary.openingCostPrice ?? primary.costPrice ?? 0)) } : {}),
+        min_stock_alert:Number(snapshot.minStockAlert || 0),
+        is_active:snapshot.active !== false && primary.active !== false,
+        tags:snapshot.tags || []
       };
     });
     // รูปสินค้าเป็นข้อมูลเฉพาะอุปกรณ์: ไม่ส่งข้อมูลรูปไปยัง Supabase
-    await upsertChunks(client, 'products', products);
+    await upsertChunks(client, 'products', products.filter(row => 'cost_price' in row));
+    await upsertChunks(client, 'products', products.filter(row => !('cost_price' in row)));
 
     // เก็บ timestamp ของแถวแม่ทันทีหลัง upsert เพื่อไม่ตีความการเขียนของเครื่องตัวเองเป็น conflict
     const productIds = dirtyProducts.map(product => product.id);
@@ -117,30 +127,20 @@ async function syncMasterData(client) {
       });
       if (linkError) throw linkError;
     }
-    const variants = dirtyProducts.flatMap(product => (sentSnapshots.get(product).variants || []).map(variant => ({
-      id:variant.id, product_id:product.id, variant_name:variant.name || 'ปกติ', barcode:variant.barcode || null,
-      sku:variant.sku || null, price:Number(variant.price || 0),
-      ...(!variant.stockSeeded || variant.costEdited ? { cost_price:Number(variant.stockSeeded ? variant.costPrice : (variant.openingCostPrice ?? variant.costPrice ?? 0)) } : {}),
-      is_active:variant.active !== false
-    })));
-    await upsertChunks(client, 'product_variants', variants.filter(row => 'cost_price' in row));
-    await upsertChunks(client, 'product_variants', variants.filter(row => !('cost_price' in row)));
-
-    // เก็บ timestamp ของรุ่นสินค้าทันทีหลัง upsert เช่นกัน
-    const variantIds = variants.map(variant => variant.id);
-    const variantUpdated = await fetchUpdatedAt(client, 'product_variants', variantIds);
-    for (const product of dirtyProducts) for (const variant of product.variants || []) {
-      if (variantUpdated.has(variant.id)) variant.updatedAt = variantUpdated.get(variant.id);
+    // Direct Product model: ใช้ timestamp ของแถว products และผูกหน่วยย่อยกับ product_id โดยตรง
+    for (const product of dirtyProducts) {
+      const ts = productUpdated.get(product.id);
+      if (ts) for (const variant of product.variants || []) variant.updatedAt = ts;
     }
     await saveState({ products:dirtyProducts, meta:false });
 
     const fractions = dirtyProducts.flatMap(product => (sentSnapshots.get(product).variants || []).flatMap(variant => (variant.fractions || []).map(fraction => ({
-      id:fraction.id, variant_id:variant.id, fraction_name:fraction.name, quantity_ratio:Number(fraction.ratio), price:Number(fraction.price || 0), barcode:fraction.barcode || null
+      id:fraction.id, product_id:product.id, fraction_name:fraction.name, quantity_ratio:Number(fraction.ratio), price:Number(fraction.price || 0), barcode:fraction.barcode || null
     }))));
-    // แทนที่หน่วยย่อยทั้งชุดของรุ่นที่ส่ง: หน่วยที่ลบในเครื่องจะถูกลบบนเซิร์ฟเวอร์ด้วย
-    for (let i = 0; i < variantIds.length; i += 100) {
-      const chunk = variantIds.slice(i, i + 100), wanted = new Set(chunk);
-      const { error: fractionError } = await client.rpc('replace_product_fractions', { p_variant_ids: chunk, p_fractions: fractions.filter(f => wanted.has(f.variant_id)) });
+    // แทนที่หน่วยย่อยทั้งชุดของสินค้าที่ส่ง: หน่วยที่ลบในเครื่องจะถูกลบบนเซิร์ฟเวอร์ด้วย
+    for (let i = 0; i < productIds.length; i += 100) {
+      const chunk = productIds.slice(i, i + 100), wanted = new Set(chunk);
+      const { error: fractionError } = await client.rpc('replace_product_fractions', { p_product_ids: chunk, p_fractions: fractions.filter(f => wanted.has(f.product_id)) });
       if (fractionError) throw fractionError;
     }
 
@@ -180,9 +180,12 @@ async function syncMasterData(client) {
 
   const seedProducts = state.products.filter(p => (p.variants || []).some(v => !v.stockSeeded));
   if (seedProducts.length) {
-    const stockSeeds = seedProducts.flatMap(p => (p.variants || []).filter(v => !v.stockSeeded).map(v => ({ variant_id: v.id, stock: Number(v.openingStock ?? v.stock ?? 0) })));
+    const stockSeeds = seedProducts.map(p => {
+      const primary = (p.variants || []).find(v => !v.stockSeeded) || p.variants?.[0] || {};
+      return { product_id: p.id, stock: Number(primary.openingStock ?? primary.stock ?? 0) };
+    });
     for (let i = 0; i < stockSeeds.length; i += 500) {
-      const { error } = await client.rpc('seed_variant_stock', { p_items: stockSeeds.slice(i, i + 500) });
+      const { error } = await client.rpc('seed_product_stock', { p_items: stockSeeds.slice(i, i + 500) });
       if (error) throw error;
     }
     for (const p of seedProducts) for (const v of p.variants || []) if (!v.stockSeeded) v.stockSeeded = true;
@@ -198,8 +201,9 @@ async function syncMasterData(client) {
 function waitsForStockSeed(state, args, masterError) {
   if (!masterError) return false;
   const ids = new Set([
+    args?.p_product_id,
     args?.p_variant_id,
-    ...((args?.p_items || []).map(item => item?.variant_id)),
+    ...((args?.p_items || []).flatMap(item => [item?.product_id, item?.variant_id])),
   ].filter(Boolean));
   if (!ids.size) return false;
   return (state.products || []).some(p => (p.variants || []).some(v => ids.has(v.id) && !v.stockSeeded));
