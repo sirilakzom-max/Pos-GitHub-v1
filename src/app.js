@@ -155,6 +155,11 @@ async function factoryResetKeepOwner() {
   if (unsent) return alert(`ยังมีข้อมูลไม่ได้ส่งขึ้นเซิร์ฟเวอร์ ${unsent} รายการ กรุณาซิงก์ให้ครบก่อนคืนค่าเริ่มต้น`);
   if (!await requirePin(state, 'คืนค่าเริ่มต้น')) return;
 
+  await clearLocalBusinessState();
+  notify('คืนค่าเริ่มต้นเรียบร้อยแล้ว (เหลือไว้เฉพาะบัญชีเจ้าของร้าน)');
+}
+
+async function clearLocalBusinessState() {
   const preservedOwnerId = state.ownerId;
   const preservedOwnerName = state.ownerName || '';
 
@@ -171,6 +176,8 @@ async function factoryResetKeepOwner() {
   state.heldBills = [];
   state.pendingReturns = [];
   state.pullCursors = {};
+  state.lastPulledAt = null;
+  state.syncPaused = false;
 
   state.ownerId = preservedOwnerId;
   state.ownerName = preservedOwnerName;
@@ -191,7 +198,36 @@ async function factoryResetKeepOwner() {
   renderSettings();
   renderCart();
   refreshHistoryIfVisible();
-  notify('คืนค่าเริ่มต้นเรียบร้อยแล้ว (เหลือไว้เฉพาะบัญชีเจ้าของร้าน)');
+}
+
+async function forceFactoryResetAll() {
+  const unsent = (await queueList()).length + ['products','categories','customers','suppliers'].reduce((n, key) => n + state[key].filter(row => row.dirty || !row.serverSynced).length, 0) + (groupsDirty() ? 1 : 0);
+  const input = prompt(`คำเตือนขั้นสูงสุด: การบังคับคืนค่าเริ่มต้นจะลบข้อมูลทั้งหมดทั้งบนฐานข้อมูล Supabase และในเครื่องนี้ทันที (ข้ามรายการรอซิงก์ ${unsent} รายการ)
+
+ระบบจะคงไว้เฉพาะบัญชีเจ้าของร้านเท่านั้น
+พิมพ์คำว่า RESET ALL เพื่อยืนยัน:`);
+  if (!input || input.trim().toUpperCase() !== 'RESET ALL') return;
+  if (!await requirePin(state, 'บังคับคืนค่าเริ่มต้นทั้งฐานข้อมูลและในเครื่อง')) return;
+  if (!navigator.onLine) return alert('กรุณาเชื่อมต่ออินเทอร์เน็ตก่อนล้างข้อมูลบนฐานข้อมูล Supabase');
+  const client = await getSupabase();
+  if (!client) return alert('ยังไม่ได้เชื่อมต่อฐานข้อมูล Supabase');
+
+  const wasPaused = state.syncPaused;
+  await pauseSync();
+  try {
+    const { error } = await client.rpc('force_factory_reset', { p_confirm: 'RESET ALL' });
+    if (error) {
+      if (/force_factory_reset|schema cache|Could not find the function/i.test(String(error.message || ''))) {
+        throw new Error('ยังไม่ได้ติดตั้งฟังก์ชัน force_factory_reset บน Supabase กรุณารันไฟล์ sql/add-force-factory-reset.sql ใน SQL Editor ก่อน');
+      }
+      throw error;
+    }
+    await clearLocalBusinessState();
+    notify('บังคับคืนค่าเริ่มต้นทั้งฐานข้อมูลและในเครื่องเรียบร้อยแล้ว');
+  } catch (error) {
+    state.syncPaused = wasPaused;
+    throw error;
+  }
 }
 
 function modalForm(title, fields, onSave) {
@@ -516,6 +552,7 @@ async function init() {
   if ($('sale-page-size')) $('sale-page-size').onchange = () => { saleCatalog.resetPage(); renderSaleProducts(); };
   if ($('sale-group-back')) $('sale-group-back').onclick = () => { saleCatalog.clearGroup(); saleCatalog.resetPage(); renderSaleProducts(); };
   if ($('factory-reset')) $('factory-reset').onclick = () => factoryResetKeepOwner().catch(error => showError(error));
+  if ($('factory-reset-force')) $('factory-reset-force').onclick = () => forceFactoryResetAll().catch(error => showError(error));
   $('sale-products').addEventListener('click', handleSaleGridClick);
   $('sale-categories').addEventListener('click', event => { const button = event.target.closest('[data-category]'); if (button) selectCategory(button.dataset.category); });
   $('sale-page-prev').onclick = () => changeSalePage(-1);
