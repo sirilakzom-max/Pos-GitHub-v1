@@ -8,13 +8,6 @@ export function normalizeName(value) {
     .replace(/\s+/g, ' ').trim();
 }
 
-// ชื่อรุ่นที่ควรแสดงต่อท้าย: ไม่แสดง "ปกติ" หรือขนาดที่อยู่ในชื่อสินค้าแล้ว
-export function variantLabel(productName, variantName) {
-  const label = String(variantName || '').trim();
-  if (!label || label === 'ปกติ') return '';
-  return ` ${normalizeName(productName)} `.includes(` ${normalizeName(label)} `) ? '' : label;
-}
-
 // ชื่อเหมือนกันเป็นเพียงคำเตือน ไม่ใช่หลักฐานว่าสินค้าซ้ำ
 export function splitExistingNames(imported, existing) {
   const known = new Set(existing.map(p => normalizeName(p.name)).filter(Boolean));

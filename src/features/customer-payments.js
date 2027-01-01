@@ -5,7 +5,7 @@ export function createCustomerPayments({ state, newId, roundMoney, money, commit
 async function receiveCustomerPayment(customerId) {
   const customer = state.customers.find(c => c.id === customerId);
   if (!customer) return;
-  const amount = roundMoney(prompt(`รับชำระจาก ${customer.name}\nยอดหนี้ ${money(customer.debt)}\nจำนวนเงินที่รับ`, String(customer.debt)));
+  const amount = Number(prompt(`รับชำระจาก ${customer.name}\nยอดหนี้ ${money(customer.debt)}\nจำนวนเงินที่รับ`, String(customer.debt)));
   if (!(amount > 0) || amount > customer.debt) return alert('จำนวนเงินไม่ถูกต้อง');
   const selectedMethod = prompt('วิธีรับชำระ: CASH หรือ TRANSFER', 'CASH');
   if (selectedMethod === null) return;

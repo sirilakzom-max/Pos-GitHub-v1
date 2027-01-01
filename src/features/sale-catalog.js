@@ -4,7 +4,6 @@
 // ทำหน้าที่กรองหมวดหมู่ ค้นหา แบ่งหน้า และเพิ่มสินค้าลงตะกร้า
 // ========================================
 import { compareBySize, parseName } from './product-similar.js';
-import { variantLabel } from './product-names.js';
 import { autoSaleGroups, buildAutomaticSaleGroups, getEntrySize } from './auto-sale-groups.js';
 
 export function createSaleCatalog({ $, esc, state, money, getDataVersion, getProductGroups, addToCart, playSoundEffect, saveState, renderCart, animateCart, notify }) {
@@ -86,7 +85,7 @@ function saleCardHtml({ product, variant }, showSize = false) {
     <div class="product-card">
       <button class="product-main" data-add="${esc(variant.id)}" style="display:block;width:100%;padding:0;text-align:left;background:transparent;color:inherit">
         ${img ? `<img src="${esc(img)}" alt="${esc(product.name)}" loading="lazy" decoding="async">` : '<div style="height:105px;display:grid;place-items:center;background:#eff6ff;font-size:30px">📦</div>'}
-        <div class="pbody"><div class="pname">${esc(product.name)}${showSize && !parseName(product.name).size && getEntrySize({ product, variant }) ? ` · ${esc(getEntrySize({ product, variant }))}` : (!showSize && variantLabel(product.name, variant.name) ? ` · ${esc(variant.name)}` : '')}</div><div class="price">${money(variant.price)}</div><div class="stock">คงเหลือ ${Number(variant.stock || 0).toLocaleString('th-TH')}</div></div>
+        <div class="pbody"><div class="pname">${esc(product.name)}${showSize && !parseName(product.name).size && getEntrySize({ product, variant }) ? ` · ${esc(getEntrySize({ product, variant }))}` : (!showSize && variant.name && variant.name !== 'ปกติ' ? ` · ${esc(variant.name)}` : '')}</div><div class="price">${money(variant.price)}</div><div class="stock">คงเหลือ ${Number(variant.stock || 0).toLocaleString('th-TH')}</div></div>
       </button>
       ${(variant.fractions || []).length ? `<div style="padding:0 8px 8px;display:grid;gap:5px">${variant.fractions.map(f => `<button class="chip" data-add-fraction="${esc(f.id)}" data-variant="${esc(variant.id)}">✂ ${esc(f.name)} · ${money(f.price)}</button>`).join('')}</div>` : ''}
     </div>`;
@@ -107,7 +106,7 @@ function renderSaleProducts() {
   const groupNameEl = $('sale-group-name');
   const filtered = saleIndex.rows.filter(({ product, text }) =>
     (!categorySet || (product.categoryIds || []).some(id => categorySet.has(id))) && tokens.every(token => text.includes(token)));
-  const groups = buildAutomaticSaleGroups(filtered, getProductGroups?.() || []);
+  const groups = buildAutomaticSaleGroups(filtered);
   let displayItems = [];
 
   if (activeSaleGroupId) {
@@ -130,7 +129,7 @@ function renderSaleProducts() {
         const members = group.entries;
         const prices = members.map(item => Number(item.variant.price || 0));
         const minPrice = Math.min(...prices), maxPrice = Math.max(...prices);
-        const cover = group.imageUrl || members[0].product.imageLocalData || members[0].product.imageUrl || '';
+        const cover = members[0].product.imageLocalData || members[0].product.imageUrl || '';
         displayItems.push({ kind:'group', group, count:members.length, minPrice, maxPrice, cover });
         group.productIds.forEach(id => groupedIds.add(id));
       }

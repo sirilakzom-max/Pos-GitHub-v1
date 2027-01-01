@@ -1,6 +1,4 @@
 // หน้าที่ไฟล์: จัดการขั้นตอนการขาย
-import { stockTolerance } from '../core/config.js';
-import { logError } from '../services/error-log.js';
 // ========================================
 // ระบบธุรกรรมการขาย
 // ทำหน้าที่พักบิล คำนวณ/บันทึกการขาย และพิมพ์ใบเสร็จ
@@ -53,7 +51,6 @@ async function submitSale() {
   if (saleSubmitting) return;
   saleSubmitting = true;
   $('sale-submit').disabled = true;
-  let saved = false;
   try {
     if (!state.cart.length) return alert('กรุณาเลือกสินค้าก่อน');
     const requiredByVariant = new Map();
@@ -68,7 +65,7 @@ async function submitSale() {
         const product = state.products.find(p => p.variants.some(v => v.id === variantId));
         const variant = product?.variants.find(v => v.id === variantId);
         if (!variant) return notify('ไม่พบข้อมูลสต็อกสินค้ารายการนี้', 'warning');
-        if (Number(variant.stock || 0) + stockTolerance(variant) < required) return notify(`สต็อกไม่เพียงพอ: ${product.name} (คงเหลือ ${variant.stock})`, 'warning');
+        if (Number(variant.stock || 0) < required) return notify(`สต็อกไม่เพียงพอ: ${product.name} (คงเหลือ ${variant.stock})`, 'warning');
       }
     }
     const method = $('pay-method').value;
@@ -88,23 +85,17 @@ async function submitSale() {
     const { bill } = await commitSaleTransaction(draft, {
       id:newId(), type:'sale', billNumber, args:draft.rpcArgs
     });
-    saved = true;
     renderCart(); renderSaleProducts(); showCart(false);
     if (method === 'CREDIT') updateCustomerSelect();
     $('sale-note').textContent = 'บันทึกในเครื่องแล้ว กำลังส่งข้อมูลขึ้นเซิร์ฟเวอร์';
     $('cart-discount').value = '0'; $('pay-method').value = 'CASH'; $('sale-customer').value = ''; $('cash-received').value = '';
     renderCart();
-    notify('บันทึกการขายเรียบร้อย');
-    playSoundEffect('success', state.settings.soundEnabled);
-    // ซิงก์เบื้องหลัง: เน็ตช้าต้องไม่ทำให้ขายบิลถัดไปไม่ได้
-    Promise.resolve().then(safeSync).then(syncStatus).then(status => {
-      $('sale-note').textContent = status.failed ? `บันทึกในเครื่องแล้ว · ซิงก์ไม่สำเร็จ ${status.failed} รายการ` : status.pending ? `บันทึกในเครื่องแล้ว · รอซิงก์ ${status.pending} รายการ` : 'บันทึกและซิงก์เรียบร้อย';
-      if (status.failed) notify('มีรายการซิงก์ไม่สำเร็จ', 'warning');
-    }).catch(error => logError(error, 'ซิงก์หลังการขาย'));
     printReceipt(bill, receivedAmount);
-  } catch (error) {
-    const message = logError(error, 'บันทึกการขาย');
-    alert(saved ? `บันทึกบิลแล้ว (ห้ามกดขายซ้ำ) แต่เกิดข้อผิดพลาด: ${message}` : `บิลยังไม่ถูกบันทึก: ${message}`);
+    await safeSync();
+    const status = await syncStatus();
+    $('sale-note').textContent = status.failed ? `บันทึกในเครื่องแล้ว · ซิงก์ไม่สำเร็จ ${status.failed} รายการ` : status.pending ? `บันทึกในเครื่องแล้ว · รอซิงก์ ${status.pending} รายการ` : 'บันทึกและซิงก์เรียบร้อย';
+    notify(status.failed ? 'บันทึกการขายแล้ว แต่มีรายการซิงก์ไม่สำเร็จ' : 'บันทึกการขายเรียบร้อย');
+    playSoundEffect('success', state.settings.soundEnabled);
   } finally {
     saleSubmitting = false;
     $('sale-submit').disabled = false;

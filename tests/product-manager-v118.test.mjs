@@ -17,6 +17,5 @@ test('variant removal is reversible and does not splice variants', () => {
 });
 test('new variants validate duplicate names and barcode', () => {
   assert.match(source, /ชื่อรุ่นนี้มีอยู่แล้ว/);
-  assert.match(source, /assertUniqueBarcode\(barcode\);/);
-  assert.doesNotMatch(source, /newVariantName/);
+  assert.match(source, /assertUniqueBarcode\(newBarcode\);/);
 });

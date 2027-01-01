@@ -39,7 +39,7 @@ export function createProductEditor(ctx) {
         <div class="row" style="flex-wrap:wrap"><button type="button" class="btn small" data-manage-edit="${esc(v.id)}">แก้ไข</button>
         <button type="button" class="btn small" data-manage-stock="${esc(v.id)}">สต็อก</button>
         <button type="button" class="btn small" data-manage-toggle="${esc(v.id)}">${v.active === false ? 'เปิดรุ่น' : 'ปิดรุ่น (ลบจากหน้าขาย)'}</button></div></div>`).join('') || '<div>ยังไม่มีรุ่นสินค้า</div>'}</div>
-      ${product.variants?.length ? '' : '<button type="button" class="btn primary" id="manage-add-variant">+ เพิ่มราคา/สต็อก</button>'}
+      <button type="button" class="btn primary" id="manage-add-variant">+ เพิ่มรุ่น</button>
       <button type="button" class="btn" id="manage-card-group">จัดกลุ่ม / แยกการ์ดหน้าขาย</button>
       <button type="button" class="btn" id="manage-delete-product">ลบสินค้าทั้งหมด</button>`, async () => {});
     const form = $('data-form');
@@ -81,7 +81,6 @@ export function createProductEditor(ctx) {
   function addMissingVariant(productId) {
     const product = state.products.find(item => item.id === productId);
     if (!product) return;
-    if (product.variants?.length) return alert('1 ขนาด = 1 สินค้า: กรุณาเพิ่มเป็นสินค้าใหม่ แล้วจัดเข้ากลุ่มเดียวกัน');
     modalForm(`เพิ่มรุ่น/หน่วยให้ ${product.name || 'สินค้า'}`, `
       <label class="stack">ชื่อรุ่น / หน่วย<input class="field" name="name" required value="ปกติ"></label>
       <label class="stack">บาร์โค้ด<input class="field" name="barcode"></label>
@@ -123,7 +122,8 @@ export function createProductEditor(ctx) {
       <div class="notice">ขายแยกหน่วยย่อยสำหรับรุ่นหลัก: ระบุอัตราส่วนว่าหน่วยย่อยกี่หน่วยเท่ากับ 1 หน่วยหลัก</div>
       <label class="row"><input type="checkbox" id="edit-fraction-enabled" name="fractionEnabled" ${variant.fractions?.length ? 'checked' : ''}> <span>เปิดสินค้าแบ่งขายเป็นหน่วยย่อย</span></label>
       <div id="edit-fraction-fields" class="form-grid ${variant.fractions?.length ? '' : 'hidden'}"><button type="button" class="btn small primary wide" id="edit-add-subunit">+ เพิ่มหน่วยย่อย</button><label class="stack">ชื่อหน่วยย่อย<input class="field" name="fractionName" value="${esc(selectedFraction?.name || '')}" placeholder="เช่น ครึ่งชิ้น"></label><label class="stack">อัตราส่วน (1 หน่วยหลัก = ? หน่วยย่อย)<input class="field" name="fractionRatio" type="number" min="0.000001" step="0.000001" value="${selectedFraction ? esc(selectedFraction.ratio) : ''}" placeholder="เช่น 2"></label><label class="stack">ราคาขายหน่วยย่อย<input class="field" name="fractionPrice" type="number" min="0" step="0.01" value="${selectedFraction ? esc(selectedFraction.price) : ''}" placeholder="เช่น 15"></label><label class="stack">บาร์โค้ดหน่วยย่อย<input class="field" name="fractionBarcode" value="${esc(selectedFraction?.barcode || '')}"></label></div>
-      `, async form => {
+      <div class="notice">เพิ่มรุ่นสินค้าใหม่ (ถ้ามี)</div>
+      <div class="form-grid"><label class="stack">ชื่อรุ่นใหม่<input class="field" name="newVariantName"></label><label class="stack">ราคาขายรุ่นใหม่<input class="field" name="newVariantPrice" type="number" min="0" step="0.01"></label><label class="stack">ราคาทุนรุ่นใหม่<input class="field" name="newVariantCost" type="number" min="0" step="0.0001"></label><label class="stack">บาร์โค้ดรุ่นใหม่<input class="field" name="newVariantBarcode"></label></div>`, async form => {
       const name = String(form.get('name') || '').trim();
       const variantName = String(form.get('variantName') || '').trim();
       const code = String(form.get('code') || '').trim();
@@ -154,11 +154,21 @@ export function createProductEditor(ctx) {
       } else if (form.get('fractionEnabled') && !fractionName && (selectedFraction || !(variant.fractions || []).length)) {
         throw new Error('กรุณาระบุชื่อหน่วยย่อย');
       }
-      // บีบอัดรูปก่อนแตะข้อมูล: ถ้ารูปเสีย จะไม่มีข้อมูลค้างครึ่งทาง
-      const imageFile = form.get('image');
-      const imageData = imageFile?.size ? await compressImageToDataUrl(imageFile) : null;
+      const newVariantName = String(form.get('newVariantName') || '').trim();
+      let newVariant = null;
+      if (newVariantName) {
+        const newPrice = parseNonNegative(form.get('newVariantPrice'), 'ราคาขายรุ่นใหม่');
+        const newCost = parseNonNegative(form.get('newVariantCost'), 'ราคาทุนรุ่นใหม่', cost);
+        const newBarcode = String(form.get('newVariantBarcode') || '').trim();
+        if ((product.variants || []).some(v => normalizeName(v.name) === normalizeName(newVariantName))) throw new Error('ชื่อรุ่นนี้มีอยู่แล้ว');
+        assertUniqueBarcode(newBarcode);
+        if (newBarcode && [barcode, String(form.get('fractionBarcode') || '')].some(x => normalizeName(x) === normalizeName(newBarcode))) throw new Error('บาร์โค้ดรุ่นใหม่ซ้ำกับรุ่นที่กำลังแก้ไข');
+        newVariant = { id:newId(), name:newVariantName, barcode:newBarcode, sku:'', price:roundMoney(newPrice), costPrice:newCost, openingCostPrice:newCost, stock:0, openingStock:0, stockSeeded:false, active:true, fractions:[] };
+      }
       const rollback = captureState(product);
       if (!form.get('fractionEnabled')) variant.fractions = [];
+      const imageFile = form.get('image');
+      const imageData = imageFile?.size ? await compressImageToDataUrl(imageFile) : null;
       product.categoryIds = readCategoryChoice(form, product); product.tags = readTags(form);
       product.name = name; product.code = code; product.dirty = true; product.editRev = (product.editRev || 0) + 1;
       if (imageData) { product.imageLocalData = imageData; product.imageUrl = imageData; product.imageRemoteUrl = ''; }
@@ -173,6 +183,7 @@ export function createProductEditor(ctx) {
           variant.fractions[index] = fraction;
         } else variant.fractions.push(fraction);
       }
+      if (newVariant) product.variants.push(newVariant);
       bumpDataVersion();
       try {
         await saveState({ products:[product], meta:false });

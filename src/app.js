@@ -11,13 +11,11 @@ import { createCart } from './features/cart.js';
 import { showError, logError, getErrors, clearErrors, onErrorsChange } from './services/error-log.js';
 import { APP_VERSION, SCHEMA_VERSION, money, newId, roundMoney, todayKey } from './core/config.js';
 import { clearGroups, groupsDirty, readGroups, writeGroups } from './services/group-store.js';
-import { requirePin, promptPin } from './features/pin.js';
-import { needsServerRefresh, revertOperation } from './features/queue-discard.js';
+import { requirePin } from './features/pin.js';
 import { loadLocalState, saveState, getState, pullMasterData, addProduct, addCustomer, addSupplier, addCategory, addToCart, cartTotals, prepareLocalSale, commitSaleTransaction, commitOperationState, getDataVersion, bumpDataVersion, validateCartQuantity, pruneSyncedBills } from './data/repository.js';
 import { getSupabaseConfig, saveSupabaseConfig, getSupabase, getSession, signIn, signOut, bootstrapOwner } from './data/supabase.js';
 import { getDeviceId } from './core/device.js';
 import { enqueueOperation, flushSync, syncStatus, listQueuedOperations, retryQueuedOperation, removeQueuedOperation, pauseSync } from './services/sync-engine.js';
-import { addHardwareCategories, planCategories } from './features/category-presets.js';
 import { createBackup } from './features/backup.js';
 import { importImages } from './services/image-import.js';
 import { queueList, queueClear } from './data/idb.js';
@@ -139,12 +137,13 @@ function renderSettings() {
     }
     if (!confirm('ลบหมวดหมู่นี้?')) return;
     if (!await requirePin(state, 'ลบหมวดหมู่')) return;
-    // คิวลบและการลบในเครื่องต้องอยู่ในทรานแซกชันเดียว (ด้านบนตรวจแล้วว่าไม่มีสินค้า/หมวดย่อยผูกอยู่)
-    try { await commitOperationState({ type:'delete-entity', args:{ p_kind:'category', p_id:id, p_note:'ลบหมวดหมู่จากหน้าตั้งค่า' } }, { del:{ categories:[id] }, meta:false }); }
-    catch (error) { showError(error); return; }
-    state.categories = state.categories.filter(c => c.id !== id);
+    state.categories = state.categories.filter(c => c.id !== id).map(c => c.parentId === id ? {...c,parentId:null,dirty:true} : c);
+    const touchedProducts = [];
+    state.products.forEach(p => { if ((p.categoryIds || []).includes(id)) { p.categoryIds = p.categoryIds.filter(x => x !== id); p.dirty = true; touchedProducts.push(p); } });
     saleCatalog.clearCategory(id);
-    bumpDataVersion(); renderSettings(); renderCategories(); renderSaleProducts(); await safeSync();
+    await enqueueOperation({ type:'delete-entity', args:{ p_kind:'category', p_id:id, p_note:'ลบหมวดหมู่จากหน้าตั้งค่า' } });
+    bumpDataVersion();
+    await saveState({ categories:true, products:touchedProducts, meta:false }); renderSettings(); renderCategories(); renderSaleProducts(); await safeSync();
   }));
   $('device-info').textContent = `รหัสอุปกรณ์: ${getDeviceId()} · SMART-POS ${APP_VERSION}`;
 }
@@ -252,7 +251,7 @@ async function openSyncFailureManager() {
   for (const operation of operations) {
     const row = document.createElement('div'); row.className = 'card stack';
     const title = operation.type === 'sale' ? `บิล ${operation.billNumber}` : operation.type === 'return' ? `คืนสินค้าบิล ${operation.args.p_bill_id}` : ['cash-entry','customer-payment'].includes(operation.type) ? 'รายการเงินสด / รับชำระหนี้' : 'รายการข้อมูล';
-    row.innerHTML = `<b>${esc(title)}</b><div class="notice error">${esc(operation.lastError || 'ไม่ทราบสาเหตุ')}</div><div class="row"><button class="btn primary grow" data-retry="${esc(operation.id)}">ลองซิงก์ใหม่</button><button class="btn danger" data-discard="${esc(operation.id)}">ยกเลิก</button></div>`;
+    row.innerHTML = `<b>${esc(title)}</b><div class="notice error">${esc(operation.lastError || 'ไม่ทราบสาเหตุ')}</div><div class="row"><button class="btn primary grow" data-retry="${esc(operation.id)}">ลองซิงก์ใหม่</button>${['sale','cash-entry','customer-payment','return'].includes(operation.type) ? `<button class="btn danger" data-discard="${esc(operation.id)}">ยกเลิก</button>` : ''}</div>`;
     list.appendChild(row);
   }
   list.querySelectorAll('[data-retry]').forEach(button => button.onclick = async () => {
@@ -263,15 +262,53 @@ async function openSyncFailureManager() {
   list.querySelectorAll('[data-discard]').forEach(button => button.onclick = async () => {
     const operation = operations.find(item => item.id === button.dataset.discard);
     if (!operation || !confirm('ยกเลิกรายการนี้หรือไม่? รายการจะไม่ถูกส่งไป Supabase')) return;
-    const refresh = needsServerRefresh(operation.type);
-    if (refresh && !navigator.onLine) return alert('การยกเลิกรายการนี้ต้องออนไลน์ เพื่อดึงข้อมูลจริงกลับมา');
     if (operation.type === 'sale' && !confirm('บิลนี้อาจรับเงินและส่งของไปแล้ว การยกเลิกจะลบบิลออกจากเครื่อง ยืนยันหรือไม่?')) return;
     if (!await requirePin(state, 'ยกเลิกรายการค้างส่ง')) return;
-    const changes = revertOperation(state, operation);
-    if (refresh) state.pullCursors = {}; // ถ้าดึงรอบนี้ไม่สำเร็จ รอบหน้าจะดึงเต็มเอง
-    await commitOperationState(null, { ...changes, queueDelete:[operation.id] });
-    bumpDataVersion();
-    if (refresh) await refreshFromServer({ force:true, throttleMs:0 });
+    const changes = { products:new Map(), customers:new Map(), salesHistory:new Map(), del:{ bills:[], cashEntries:[] } };
+    const stockOf = (variantId) => {
+      const product = state.products.find(p => p.variants.some(v => v.id === variantId));
+      return { product, variant:product?.variants.find(v => v.id === variantId) };
+    };
+    if (operation.type === 'sale') {
+      const bill = state.bills.find(row => row.billNumber === operation.billNumber);
+      if (bill) {
+        for (const item of bill.items) {
+          const { product, variant } = stockOf(item.variant_id);
+          const fraction = variant?.fractions?.find(f => f.id === item.fraction_id);
+          if (variant) { variant.stock = Number(variant.stock || 0) + (item.fraction_id ? Number(item.quantity) / Number(fraction?.ratio || 1) : Number(item.quantity)); changes.products.set(product.id, product); }
+        }
+        if (bill.method === 'CREDIT' && bill.customerId) {
+          const customer = state.customers.find(c => c.id === bill.customerId);
+          if (customer) { customer.debt = roundMoney(Math.max(0, Number(customer.debt || 0) - bill.total)); changes.customers.set(customer.id, customer); }
+        }
+        state.bills = state.bills.filter(row => row !== bill);
+        changes.del.bills.push(bill.id);
+      }
+    } else if (operation.type === 'cash-entry') {
+      state.cashEntries = state.cashEntries.filter(row => row.id !== operation.localId);
+      changes.del.cashEntries.push(operation.localId);
+    } else if (operation.type === 'customer-payment') {
+      const customer = state.customers.find(row => row.id === operation.args.p_customer_id);
+      if (customer) { customer.debt = roundMoney(Number(customer.debt || 0) + Number(operation.args.p_amount || 0)); changes.customers.set(customer.id, customer); }
+      state.cashEntries = state.cashEntries.filter(row => row.id !== operation.localId);
+      changes.del.cashEntries.push(operation.localId);
+    } else if (operation.type === 'return') {
+      state.pendingReturns = state.pendingReturns.filter(row => row.returnRef !== operation.args.p_return_ref);
+      const bill = state.salesHistory.find(row => row.id === operation.args.p_bill_id);
+      for (const item of operation.args.p_items || []) {
+        const billItem = bill?.bill_items?.find(row => row.id === item.bill_item_id);
+        if (billItem) billItem.returned_quantity = Math.max(0, Number(billItem.returned_quantity || 0) - Number(item.quantity || 0));
+        const { product, variant } = stockOf(item.variant_id);
+        const fraction = variant?.fractions?.find(f => f.id === item.fraction_id);
+        if (variant) { variant.stock = Number(variant.stock || 0) - (item.fraction_id ? Number(item.quantity) / Number(fraction?.ratio || 1) : Number(item.quantity)); changes.products.set(product.id, product); }
+      }
+      if (bill) {
+        if (bill.bill_items.every(item => Number(item.returned_quantity || 0) >= Number(item.quantity))) bill.status = 'COMPLETED';
+        changes.salesHistory.set(bill.id, bill);
+      }
+    }
+    await removeQueuedOperation(operation.id);
+    await saveState({ products:[...changes.products.values()], customers:[...changes.customers.values()], salesHistory:[...changes.salesHistory.values()], del:changes.del });
     renderSaleProducts(); productManagement.renderProducts(); renderCustomers(); refreshHistoryIfVisible();
     await openSyncFailureManager();
   });
@@ -386,7 +423,7 @@ async function startApp() {
       } else if (!ownerCheck.data) {
         const name = prompt('ตั้งค่าครั้งแรก: ชื่อเจ้าของร้าน');
         if (!name) throw new Error('ยังไม่ได้ตั้งค่าบัญชีเจ้าของร้าน');
-        const pin = await promptPin('กำหนด PIN ใหม่ อย่างน้อย 6 หลัก');
+        const pin = prompt('กำหนด PIN เจ้าของร้านอย่างน้อย 6 หลัก');
         if (!pin || pin.length < 6) throw new Error('PIN ต้องมีอย่างน้อย 6 หลัก');
         await bootstrapOwner(name, pin);
       }
@@ -455,11 +492,11 @@ salesOperations = createSales({
   modalForm, historyFeature, renderCustomers
 });
 ({ holdCurrentBill, recallHeldBill, submitSale } = salesOperations);
-const billHistory = createBillHistory({ $, esc, money, state, reportsFeature: historyFeature, printReceipt: salesOperations.printReceipt, returnBill: id => returnBill(id), showError });
+const billHistory = createBillHistory({ $, esc, money, state, historyFeature, printReceipt: salesOperations.printReceipt, returnBill: id => returnBill(id), showError });
 ({ receiveCustomerPayment } = createCustomerPayments({ state, newId, roundMoney, money, commitOperationState, saveState, renderCustomers, updateCustomerSelect, safeSync }));
-({ returnBill } = createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, reportsFeature: historyFeature, renderSaleProducts, safeSync, refreshFromServer, refreshReportsIfVisible: () => refreshHistoryIfVisible(), money }));
-({ addCashEntry } = createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshHistoryIfVisible() }));
-({ payPayable } = createSupplierPayments({ state, newId, commitOperationState, saveState, safeSync, refreshReportsIfVisible: () => refreshHistoryIfVisible(), renderPurchasing: () => renderPurchasing() }));
+({ returnBill } = createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, historyFeature, renderSaleProducts, safeSync, refreshFromServer, refreshHistoryIfVisible: () => refreshHistoryIfVisible(), money }));
+({ addCashEntry } = createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshHistoryIfVisible: () => refreshHistoryIfVisible() }));
+({ payPayable } = createSupplierPayments({ state, newId, commitOperationState, saveState, safeSync, refreshHistoryIfVisible: () => refreshHistoryIfVisible(), renderPurchasing: () => renderPurchasing() }));
 
 ({ animateCart, showCart, renderCart, updatePaymentFields } = createCart({ $, cartTotals, esc, money, playSoundEffect, saveState, state, validateCartQuantity, notify }));
 ({ renderPurchasing, addSupplierDialog, receiveGoodsDialog } = createPurchasing({ $, addSupplier, commitOperationState, esc, getSupabase, getVariantRows, listQueuedOperations, logError, modalForm, money, newId, productManagement, renderSaleProducts, safeSync, saveState, state, payPayable }));
@@ -487,32 +524,6 @@ async function init() {
   $('customer-filter').addEventListener('input', renderCustomers);
   $('bill-history-open').onclick = () => billHistory.open().catch(error => showError(error));
   $('cart-fab').onclick = () => showCart(true);
-  // แถบค้นหาลอยต่อจากแถบบน ซึ่งสูงไม่เท่ากันในแต่ละอุปกรณ์
-  const topbar = document.querySelector('.topbar');
-  new ResizeObserver(() => document.documentElement.style.setProperty('--top-h', `${topbar.offsetHeight}px`)).observe(topbar);
-  $('category-auto').onclick = async () => {
-    try {
-      const plan = planCategories(state.products, state.categories);
-      if (!plan.length) return alert('ไม่มีสินค้าที่จัดหมวดเพิ่มได้ (ต้องเพิ่มหมวดหมู่มาตรฐานก่อน)');
-      const sample = plan.slice(0, 8).map(r => `• ${r.product.name} → ${state.categories.find(c => c.id === r.categoryId).name}`).join('\n');
-      if (!confirm(`จะจัดหมวดให้ ${plan.length} จาก ${state.products.length} สินค้า ตัวอย่าง:\n${sample}\nดำเนินการต่อหรือไม่?`)) return;
-      const products = plan.map(r => Object.assign(r.product, { categoryIds: r.categoryIds, dirty: true, editRev: (r.product.editRev || 0) + 1 }));
-      await saveState({ products, meta:false });
-      bumpDataVersion(); renderSettings(); renderCategories();
-      alert(`จัดหมวดแล้ว ${products.length} สินค้า`);
-      await safeSync();
-    } catch (error) { showError(error); }
-  };
-  $('category-preset').onclick = async () => {
-    try {
-      const added = addHardwareCategories(state.categories, addCategory);
-      if (!added.length) return alert('มีหมวดหมู่มาตรฐานครบแล้ว');
-      await saveState({ categories:added, meta:false });
-      bumpDataVersion(); renderSettings(); renderCategories(); renderSaleProducts();
-      alert(`เพิ่มหมวดหมู่ ${added.length} รายการ`);
-      await safeSync();
-    } catch (error) { showError(error); }
-  };
   $('cart-close').onclick = () => showCart(false);
   $('cart-backdrop').onclick = () => showCart(false);
   $('cart-discount').addEventListener('input', renderCart);
@@ -555,6 +566,34 @@ async function init() {
   $('category-add').onclick = async () => {
     try { const category = addCategory({ name:$('category-name').value, parentId:$('category-parent').value || null }); $('category-name').value=''; await saveState({ categories:[category], meta:false }); renderSettings(); renderCategories(); renderSaleProducts(); await safeSync(); }
     catch (error) { showError(error); }
+  };
+  $('category-hardware-preset').onclick = async () => {
+    const preset = [
+      ['เครื่องมือช่าง',['เครื่องมือวัด','เครื่องมือตัดและเจียร','เครื่องมือขันและจับยึด','เครื่องมือไฟฟ้า','อุปกรณ์ช่างทั่วไป']],
+      ['ไฟฟ้าและแสงสว่าง',['สายไฟและสายสัญญาณ','สวิตช์และเต้ารับ','เบรกเกอร์และตู้ไฟ','หลอดไฟและโคมไฟ','ท่อและอุปกรณ์ร้อยสาย']],
+      ['ประปาและสุขภัณฑ์',['ท่อ PVC และข้อต่อ','ท่อ PP-R และ HDPE','วาล์วและก๊อกน้ำ','ปั๊มน้ำและอุปกรณ์','สุขภัณฑ์และอุปกรณ์ห้องน้ำ']],
+      ['สีและเคมีภัณฑ์',['สีน้ำและสีน้ำมัน','รองพื้นและเคลือบผิว','ทินเนอร์และตัวทำละลาย','กาวและซิลิโคน','อุปกรณ์ทาสี']],
+      ['น็อต สกรู และตัวยึด',['น็อตและโบลต์','สกรูและตะปู','พุกและแหวนรอง','บานพับและมือจับ']],
+      ['วัสดุก่อสร้าง',['ปูนและวัสดุผสม','เหล็กและโลหะ','แผ่นพื้นและหลังคา','วัสดุกันซึม','อุปกรณ์ก่อสร้าง']],
+      ['เชื่อมและอุปกรณ์โรงงาน',['ลวดเชื่อม','หน้ากากและอุปกรณ์เชื่อม','ใบตัดและใบเจียร','ลมและข้อต่อลม']],
+      ['เกษตรและสวน',['สายยางและหัวฉีด','อุปกรณ์รดน้ำ','เครื่องมือเกษตร','อุปกรณ์ป้องกัน']],
+      ['อุปกรณ์ความปลอดภัย',['ถุงมือและแว่นตา','รองเท้าและชุดทำงาน','หมวกและอุปกรณ์เซฟตี้']],
+      ['ของใช้และอุปกรณ์ทั่วไป',['เทปและเชือก','กุญแจและอุปกรณ์ล็อก','อุปกรณ์ทำความสะอาด','อุปกรณ์จัดเก็บ']]
+    ];
+    try {
+      const added = [];
+      for (const [rootName, childNames] of preset) {
+        let root = state.categories.find(c => !c.parentId && c.name.trim().toLocaleLowerCase('th') === rootName.toLocaleLowerCase('th'));
+        if (!root) { root = addCategory({ name:rootName }); added.push(root); }
+        for (const childName of childNames) {
+          const exists = state.categories.some(c => c.parentId === root.id && c.name.trim().toLocaleLowerCase('th') === childName.toLocaleLowerCase('th'));
+          if (!exists) added.push(addCategory({ name:childName, parentId:root.id }));
+        }
+      }
+      if (added.length) await saveState({ categories:added, meta:false });
+      renderSettings(); renderCategories(); renderSaleProducts(); await safeSync();
+      alert(added.length ? `เพิ่มหมวดหมู่ใหม่ ${added.length} รายการ` : 'มีชุดหมวดหมู่นี้อยู่แล้ว');
+    } catch (error) { showError(error); }
   };
 
   // ระบบตรวจสุขภาพข้อมูลแบบแก้ไขปัญหาได้จริงทันที
@@ -599,7 +638,7 @@ async function init() {
             btnName.onclick = async () => {
               const val = prompt('กรอกชื่อสินค้า:');
               if (!val || !val.trim()) return;
-              p.name = val.trim(); p.dirty = true; p.editRev = (p.editRev || 0) + 1;
+              p.name = val.trim(); p.dirty = true;
               await saveState({ products: [p], meta: false });
               bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
               await safeSync(); runAudit();
@@ -616,7 +655,7 @@ async function init() {
               const choice = prompt(`เลือกเลขหมวดหมู่สำหรับ "${p.name || 'สินค้า'}":\n${options}`);
               const idx = Number(choice) - 1;
               if (!Number.isInteger(idx) || !state.categories[idx]) return;
-              p.categoryIds = [state.categories[idx].id]; p.dirty = true; p.editRev = (p.editRev || 0) + 1;
+              p.categoryIds = [state.categories[idx].id]; p.dirty = true;
               await saveState({ products: [p], meta: false });
               bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
               await safeSync(); runAudit();
@@ -637,7 +676,7 @@ async function init() {
               v.price = priceNum;
               if (!Number.isFinite(Number(v.costPrice)) || Number(v.costPrice) < 0) v.costPrice = 0;
               if (!String(v.name || '').trim()) v.name = 'ปกติ';
-              p.dirty = true; p.editRev = (p.editRev || 0) + 1;
+              p.dirty = true;
               await saveState({ products: [p], meta: false });
               bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
               await safeSync(); runAudit();
@@ -658,10 +697,9 @@ async function init() {
           btnDel.textContent = 'ลบ';
           btnDel.onclick = async () => {
             if (!confirm(`ลบสินค้า "${p.name || '(ไม่มีชื่อ)'}" ออกจากระบบ?`)) return;
-            if (!await requirePin(state, 'ลบสินค้า')) return;
-            try { await commitOperationState({ type: 'delete-entity', args: { p_kind: 'product', p_id: p.id, p_note: 'ลบจากหน้าตรวจสุขภาพข้อมูล' } }, { del: { products: [p.id] }, meta: false }); }
-            catch (error) { showError(error); return; }
             state.products = state.products.filter(x => x.id !== p.id);
+            await enqueueOperation({ type: 'delete-entity', args: { p_kind: 'product', p_id: p.id, p_note: 'ลบจากหน้าตรวจสุขภาพข้อมูล' } });
+            await saveState({ products: true, meta: false });
             bumpDataVersion(); renderSaleProducts(); productManagement.renderProducts();
             await safeSync(); runAudit();
           };

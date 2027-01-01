@@ -1,6 +1,6 @@
 // หน้าที่ไฟล์: จัดเก็บข้อมูลกลุ่มสินค้า
 // ที่เก็บกลุ่มสินค้าในเครื่อง พร้อมธง "ยังไม่ส่ง" และ base สำหรับรวมข้อมูล
-export const GROUP_KEY = 'smart-pos-direct-groups';
+export const GROUP_KEY = 'smart-pos-product-groups';
 const read = key => { try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v : null; } catch { return null; } };
 export const readGroups = () => read(GROUP_KEY) || [];
 export const readGroupBase = () => read(`${GROUP_KEY}:base`);

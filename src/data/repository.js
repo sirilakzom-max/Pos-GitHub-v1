@@ -351,8 +351,7 @@ async function doPull(force) {
           const lv = localVariants.get(rv.id);
           return lv ? { ...rv, ...lv, stock: pend.stock.has(rv.id) ? lv.stock : rv.stock, openingStock: rv.openingStock, stockSeeded: rv.stockSeeded, updatedAt:rv.updatedAt } : rv;
         });
-        // 1 สินค้า = 1 รุ่น (มี unique index): เติมรุ่นในเครื่องเฉพาะเมื่อเซิร์ฟเวอร์ยังไม่มีรุ่นเลย
-        if (!remote.variants.length) variants.push(...(local.variants || []));
+        for (const lv of local.variants || []) if (!remote.variants.some(rv => rv.id === lv.id)) variants.push(lv);
         merged = { ...remote, ...local, variants };
       }
     }
@@ -501,25 +500,14 @@ export async function commitSaleTransaction(draft, operation) {
   ];
   await idbWrite(ops);
   state.bills.unshift(draft.bill);
-  // แก้ค่าในออบเจกต์เดิม ไม่สลับออบเจกต์ เพราะรอบซิงก์เบื้องหลังอาจถืออ้างอิงอยู่
-  const liveProducts = [], liveCustomers = [];
   for (const changed of draft.products) {
-    const live = state.products.find(row => row.id === changed.id);
-    if (!live) continue;
-    for (const variant of changed.variants || []) {
-      const target = (live.variants || []).find(row => row.id === variant.id);
-      if (target) target.stock = variant.stock;
-    }
-    liveProducts.push(live);
+    const index = state.products.findIndex(row => row.id === changed.id);
+    if (index >= 0) state.products[index] = changed;
   }
   for (const changed of draft.customers) {
-    const live = state.customers.find(row => row.id === changed.id);
-    if (!live) continue;
-    live.debt = changed.debt;
-    liveCustomers.push(live);
+    const index = state.customers.findIndex(row => row.id === changed.id);
+    if (index >= 0) state.customers[index] = changed;
   }
-  // เขียนซ้ำกันกรณีรอบซิงก์บันทึกค่าเก่าแทรกเข้ามา (บิลถูกบันทึกแล้ว จึงไม่โยนข้อผิดพลาด)
-  await idbWrite([{ store: 'products', put: liveProducts }, { store: 'customers', put: liveCustomers }]).catch(console.warn);
   state.cart = [];
   return { bill: draft.bill, operation: queueItem, products: draft.products, customers: draft.customers };
 }
