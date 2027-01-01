@@ -8,10 +8,10 @@ const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'
 test('app.js passes every callback the feature factories call', () => {
   const app = read('src/app.js');
   const cases = {
-    createReturns: ['reportsFeature', 'refreshReportsIfVisible'],
-    createBillHistory: ['reportsFeature'],
-    createCashManagement: ['refreshReportsIfVisible'],
-    createSupplierPayments: ['refreshReportsIfVisible']
+    createReturns: ['historyFeature', 'refreshHistoryIfVisible'],
+    createBillHistory: ['historyFeature'],
+    createCashManagement: ['refreshHistoryIfVisible'],
+    createSupplierPayments: ['refreshHistoryIfVisible']
   };
   for (const [factory, names] of Object.entries(cases)) {
     const call = app.split('\n').find(line => line.includes(`${factory}({`));

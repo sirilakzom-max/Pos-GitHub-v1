@@ -21,12 +21,9 @@ test('discard pay-payable restores unpaid status', () => {
   assert.equal(state.cashEntries.length, 0);
 });
 
-test('queue waits for stock seed', () => {
+test('queue waits for stock seed and sale does not await sync', () => {
   const engine = readFileSync(new URL('../src/services/sync-engine.js', import.meta.url), 'utf8');
   assert.match(engine, /if \(waitsForStockSeed\(state, args, masterError\)\) break;/);
-});
-
-test('sale does not await sync', () => {
   const sales = readFileSync(new URL('../src/features/sales.js', import.meta.url), 'utf8');
   assert.doesNotMatch(sales, /await safeSync/);
 });
