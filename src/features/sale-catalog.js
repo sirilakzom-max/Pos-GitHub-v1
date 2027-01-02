@@ -62,108 +62,66 @@ function buildSaleIndex() {
 
 function ensureSaleIndex() { if (saleIndex.version !== getDataVersion()) buildSaleIndex(); }
 
-function saleGroupCardHtml(group, count, minPrice, maxPrice, coverUrl) {
-  const priceLabel = minPrice === maxPrice ? money(minPrice) : `${money(minPrice)} - ${money(maxPrice)}`;
-  return `
-    <div class="product-card group-card">
-      <button class="product-main" data-open-group="${esc(group.id)}" style="display:block;width:100%;padding:0;text-align:left;background:transparent;color:inherit">
-        ${coverUrl ? `<img src="${esc(coverUrl)}" alt="${esc(group.name)}" loading="lazy" decoding="async">` : '<div style="height:105px;display:grid;place-items:center;background:#dbeafe;font-size:34px">🗂️</div>'}
-        <div class="pbody">
-          <div class="pname">${esc(group.name)}</div>
-          <div class="group-badge">กลุ่มสินค้า · ${count} รายการ</div>
-          <div class="price">${priceLabel}</div>
-        </div>
-      </button>
-    </div>`;
+const childName = (product, variant) => variant.name && variant.name !== 'ปกติ' ? `${product.name} (${variant.name})` : product.name;
+const sizeValue = v => { const m = String(v.name || '').match(/^(?:(\d+)-)?(\d+(?:\.\d+)?)(?:\/(\d+))?/); return m ? Number(m[1] || 0) + Number(m[2]) / Number(m[3] || 1) : 0; };
+const imageOf = (product, variant) => { const v = variant.imageLocalData || variant.imageUrl || product.imageLocalData || product.imageUrl || ''; return /^(https?:\/\/|data:image\/|blob:)/i.test(String(v)) ? v : ''; };
+
+function childButtons(product, variant) {
+  return `<button class="btn" data-add="${esc(variant.id)}" style="text-align:left"><b>${esc(childName(product, variant))}</b><br>${money(variant.price)} · คงเหลือ ${Number(variant.stock || 0).toLocaleString('th-TH')}</button>` +
+    (variant.fractions || []).map(f => `<button class="chip" data-add-fraction="${esc(f.id)}" data-variant="${esc(variant.id)}">✂ ${esc(f.name)} · ${money(f.price)}</button>`).join('');
 }
 
-function saleCardHtml({ product, variant }) {
-  const candidate = variant.imageLocalData || variant.imageUrl || product.imageLocalData || product.imageUrl || '';
-  const img = /^(https?:\/\/|data:image\/|blob:)/i.test(String(candidate)) ? candidate : '';
-  return `
-    <div class="product-card">
-      <button class="product-main" data-add="${esc(variant.id)}" style="display:block;width:100%;padding:0;text-align:left;background:transparent;color:inherit">
-        ${img ? `<img src="${esc(img)}" alt="${esc(product.name)}" loading="lazy" decoding="async">` : '<div style="height:105px;display:grid;place-items:center;background:#eff6ff;font-size:30px">📦</div>'}
-        <div class="pbody"><div class="pname">${esc(product.name)}${variant.name && variant.name !== 'ปกติ' ? ` · ${esc(variant.name)}` : ''}</div><div class="price">${money(variant.price)}</div><div class="stock">คงเหลือ ${Number(variant.stock || 0).toLocaleString('th-TH')}</div></div>
-      </button>
-      ${(variant.fractions || []).length ? `<div style="padding:0 8px 8px;display:grid;gap:5px">${variant.fractions.map(f => `<button class="chip" data-add-fraction="${esc(f.id)}" data-variant="${esc(variant.id)}">✂ ${esc(f.name)} · ${money(f.price)}</button>`).join('')}</div>` : ''}
-    </div>`;
+// การ์ดสินค้าแม่ (หลายขนาด) ไม่มีราคาและขายตรงไม่ได้ ต้องเลือกสินค้าลูกก่อน
+function saleCardHtml({ product, variants }) {
+  const single = variants.length === 1 ? variants[0] : null;
+  const img = imageOf(product, variants[0]);
+  const title = single ? childName(product, single) : `${product.name} (${variants.length} ขนาด)`;
+  return `<div class="product-card">
+    <button class="product-main" ${single ? `data-add="${esc(single.id)}"` : `data-sizes="${esc(product.id)}"`} style="display:block;width:100%;padding:0;text-align:left;background:transparent;color:inherit">
+      ${img ? `<img src="${esc(img)}" alt="${esc(product.name)}" loading="lazy" decoding="async">` : '<div style="height:105px;display:grid;place-items:center;background:#eff6ff;font-size:30px">📦</div>'}
+      <div class="pbody"><div class="pname">${esc(title)}</div>${single ? `<div class="price">${money(single.price)}</div><div class="stock">คงเหลือ ${Number(single.stock || 0).toLocaleString('th-TH')}</div>` : '<div class="stock">แตะเพื่อเลือกขนาด</div>'}</div>
+    </button>
+    ${single && (single.fractions || []).length ? `<div style="padding:0 8px 8px;display:grid;gap:5px">${single.fractions.map(f => `<button class="chip" data-add-fraction="${esc(f.id)}" data-variant="${esc(single.id)}">✂ ${esc(f.name)} · ${money(f.price)}</button>`).join('')}</div>` : ''}
+  </div>`;
+}
+
+function openSizes(productId) {
+  const rows = saleIndex.rows.filter(r => r.product.id === productId);
+  if (!rows.length) return;
+  rows.sort((x, y) => sizeValue(x.variant) - sizeValue(y.variant));
+  const root = $('modal-root');
+  root.innerHTML = `<div class="modal"><div class="modal-box stack"><div class="row between"><b>${esc(rows[0].product.name)}</b><button class="btn small" data-close>ปิด</button></div>${rows.map(r => childButtons(r.product, r.variant)).join('')}</div></div>`;
+  root.querySelector('[data-close]').onclick = () => { root.innerHTML = ''; };
+  root.querySelectorAll('[data-add],[data-add-fraction]').forEach(b => { b.onclick = async () => { await handleSaleGridClick({ target: b }); root.innerHTML = ''; }; });
 }
 
 function renderSaleProducts() {
   ensureSaleIndex();
-  const rawQuery = $('sale-search').value.trim();
-  const tokens = rawQuery.toLocaleLowerCase('th').split(/\s+/).filter(Boolean);
+  const tokens = $('sale-search').value.trim().toLocaleLowerCase('th').split(/\s+/).filter(Boolean);
   let categorySet = null;
   if (activeCategory) {
     categorySet = new Set([activeCategory]);
     for (const c of state.categories) if (c.parentId === activeCategory) categorySet.add(c.id);
   }
-  const groups = getProductGroups();
-  const groupBanner = $('sale-group-banner');
-  const groupNameEl = $('sale-group-name');
-
-  let displayItems = [];
-  if (activeSaleGroupId) {
-    const grp = groups.find(g => g.id === activeSaleGroupId);
-    if (!grp) {
-      activeSaleGroupId = null;
-      if (groupBanner) groupBanner.classList.add('hidden');
-    } else {
-      if (groupBanner) groupBanner.classList.remove('hidden');
-      if (groupNameEl) groupNameEl.textContent = grp.name;
-      const memberIds = new Set(grp.productIds || []);
-      displayItems = saleIndex.rows
-        .filter(({ product, text }) => memberIds.has(product.id) && (!categorySet || (product.categoryIds || []).some(id => categorySet.has(id))) && tokens.every(token => text.includes(token)))
-        .map(entry => ({ kind: 'product', entry }));
-    }
+  const all = new Map(), matched = new Set();
+  for (const { product, variant, text } of saleIndex.rows) {
+    if (categorySet && !(product.categoryIds || []).some(id => categorySet.has(id))) continue;
+    if (!all.has(product.id)) all.set(product.id, { product, variants: [] });
+    all.get(product.id).variants.push(variant);
+    if (tokens.every(token => text.includes(token))) matched.add(product.id);
   }
-
-  if (!activeSaleGroupId) {
-    if (groupBanner) groupBanner.classList.add('hidden');
-    const filtered = saleIndex.rows.filter(({ product, text }) =>
-      (!categorySet || (product.categoryIds || []).some(id => categorySet.has(id))) && tokens.every(token => text.includes(token)));
-
-    if (!tokens.length && groups.length) {
-      const groupedProductIds = new Set();
-      for (const grp of groups) {
-        const memberIds = new Set(grp.productIds || []);
-        const members = filtered.filter(({ product }) => memberIds.has(product.id));
-        if (members.length > 0) {
-          for (const m of members) groupedProductIds.add(m.product.id);
-          const prices = members.map(m => Number(m.variant.price || 0));
-          const minPrice = Math.min(...prices);
-          const maxPrice = Math.max(...prices);
-          const cover = grp.imageUrl || members[0].product.imageLocalData || members[0].product.imageUrl || '';
-          displayItems.push({ kind: 'group', group: grp, count: members.length, minPrice, maxPrice, cover });
-        }
-      }
-      for (const entry of filtered) {
-        if (!groupedProductIds.has(entry.product.id)) {
-          displayItems.push({ kind: 'product', entry });
-        }
-      }
-    } else {
-      displayItems = filtered.map(entry => ({ kind: 'product', entry }));
-    }
-  }
-
-  const pageSize = getSalePageSize(displayItems.length);
-  const pageCount = Math.max(1, Math.ceil(displayItems.length / pageSize));
+  const items = [...all.values()].filter(item => matched.has(item.product.id));
+  items.forEach(item => item.variants.sort((x, y) => sizeValue(x) - sizeValue(y)));
+  const pageSize = getSalePageSize(items.length);
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
   salePage = Math.min(Math.max(1, salePage), pageCount);
   const first = (salePage - 1) * pageSize;
-  const visible = displayItems.slice(first, first + pageSize);
-
-  $('sale-products').innerHTML = visible.length
-    ? visible.map(item => item.kind === 'group'
-        ? saleGroupCardHtml(item.group, item.count, item.minPrice, item.maxPrice, item.cover)
-        : saleCardHtml(item.entry)).join('')
-    : '<div class="empty" style="grid-column:1/-1">ไม่พบสินค้า</div>';
-
-  $('sale-page-label').textContent = `แสดง ${displayItems.length ? first + 1 : 0}-${first + visible.length} จาก ${displayItems.length.toLocaleString('th-TH')} รายการ · หน้า ${salePage}/${pageCount}`;
+  const visible = items.slice(first, first + pageSize);
+  $('sale-products').innerHTML = visible.length ? visible.map(saleCardHtml).join('') : '<div class="empty" style="grid-column:1/-1">ไม่พบสินค้า</div>';
+  $('sale-page-label').textContent = `แสดง ${items.length ? first + 1 : 0}-${first + visible.length} จาก ${items.length.toLocaleString('th-TH')} รายการ · หน้า ${salePage}/${pageCount}`;
   $('sale-page-prev').disabled = salePage <= 1;
   $('sale-page-next').disabled = salePage >= pageCount;
-  $('sale-pager').classList.toggle('hidden', displayItems.length <= pageSize);
+  $('sale-pager').classList.toggle('hidden', items.length <= pageSize);
 }
 
 function changeSalePage(delta) {
@@ -173,13 +131,8 @@ function changeSalePage(delta) {
 }
 
 async function handleSaleGridClick(event) {
-  const groupButton = event.target.closest('[data-open-group]');
-  if (groupButton) {
-    activeSaleGroupId = groupButton.dataset.openGroup;
-    salePage = 1;
-    renderSaleProducts();
-    return;
-  }
+  const parent = event.target.closest('[data-sizes]');
+  if (parent) { ensureSaleIndex(); openSizes(parent.dataset.sizes); return; }
   const fractionButton = event.target.closest('[data-add-fraction]');
   const addButton = fractionButton ? null : event.target.closest('[data-add]');
   const variantId = fractionButton?.dataset.variant || addButton?.dataset.add;
