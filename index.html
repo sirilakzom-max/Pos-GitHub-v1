@@ -57,6 +57,7 @@
  #product-table th:last-child,#product-table td:last-child{min-width:112px;}
  #product-table [data-manage-product]{font-size:13px;padding:8px 10px;}
 }
+[data-bulk="product-group"],label:has(>#product-group-filter),details:has(>#product-group-list),details:has(>[id^="product-group"]),#sale-group-banner{display:none!important}
 </style>
   <link rel="stylesheet" href="src/styles/sale.css">
 <style>
@@ -159,7 +160,7 @@
           </div>
         </details>
         <details class="card stack" style="margin-bottom:10px;padding:10px"><summary>จัดการหมวดหมู่สินค้า</summary>          <div class="card stack"><b>จัดการหมวดหมู่สินค้า</b><span class="muted">สร้างหมวดหมู่และกดดูสินค้าภายในได้ที่นี่</span><div class="row"><input id="category-name" class="field grow" placeholder="ชื่อหมวดหมู่"><select id="category-parent" class="field"><option value="">หมวดหมู่หลัก</option></select><button class="btn" id="category-add">เพิ่ม</button></div><div id="category-list" class="stack"></div></div></details>
-        <details class="card stack" style="margin-bottom:10px;padding:10px"><summary>จัดการกลุ่มการ์ดหน้าขาย</summary><div id="product-groups-bar" class="row" style="flex-wrap:wrap;gap:6px"></div></details>
+        <details class="card stack" style="margin-bottom:10px;padding:10px" hidden><summary>จัดการกลุ่มการ์ดหน้าขาย</summary><div id="product-groups-bar" class="row" style="flex-wrap:wrap;gap:6px"></div></details>
         <div class="table-wrap"><table><thead><tr id="product-table-head"></tr></thead><tbody id="product-table"></tbody></table></div><div class="row between" style="margin-top:8px"><span id="product-page-label" class="muted" style="font-size:12px"></span><div class="row"><button class="btn small" id="product-page-prev">ก่อนหน้า</button><button class="btn small" id="product-page-next">ถัดไป</button></div></div>
       </section>
       <section id="page-customers" class="page">
