@@ -57,6 +57,19 @@ export async function saveState(spec = {}) {
   await idbWrite(buildStateWriteOps(spec));
 }
 
+export async function restoreStateAndQueue(operations) {
+  const now = Date.now();
+  const queued = operations.map((operation, index) => ({
+    ...operation, id:newId(), status:'pending', tries:0, createdAt:now + index
+  }));
+  const fullState = Object.fromEntries(Object.keys(TABLES).map(name => [name, true]));
+  await idbWrite([
+    ...buildStateWriteOps(fullState),
+    { store:'queue', clear:true, put:queued }
+  ]);
+  return queued;
+}
+
 // บันทึกข้อมูลธุรกิจและคิวซิงก์ใน IndexedDB transaction เดียว
 // หาก transaction ล้มเหลว จะไม่มีคิวหรือข้อมูลธุรกิจถูกเขียนเพียงบางส่วน
 export async function commitOperationState(operationOrOperations, spec = {}) {
@@ -166,18 +179,11 @@ function pendingFromQueue(queue) {
       if (!pend.deleted.has(kind)) pend.deleted.set(kind, new Set());
       pend.deleted.get(kind).add(operation.args.p_id);
     } else if (operation.type === 'sale' || operation.type === 'return') {
-      for (const item of operation.args?.p_items || []) {
-        if (item.variant_id) pend.stock.add(item.variant_id);
-        if (item.product_id) pend.stock.add(item.product_id);
-      }
+      for (const item of operation.args?.p_items || []) if (item.variant_id) pend.stock.add(item.variant_id);
     } else if (operation.type === 'adjust-stock') {
       if (operation.args?.p_variant_id) pend.stock.add(operation.args.p_variant_id);
-      if (operation.args?.p_product_id) pend.stock.add(operation.args.p_product_id);
     } else if (operation.type === 'receive-goods') {
-      for (const item of operation.args?.p_items || []) {
-        if (item.variant_id) { pend.stock.add(item.variant_id); pend.cost.add(item.variant_id); }
-        if (item.product_id) { pend.stock.add(item.product_id); pend.cost.add(item.product_id); }
-      }
+      for (const item of operation.args?.p_items || []) if (item.variant_id) { pend.stock.add(item.variant_id); pend.cost.add(item.variant_id); }
     }
   }
   pend.isDeleted = (kind, id) => pend.deleted.get(kind)?.has(id) || false;
@@ -238,18 +244,29 @@ async function doPull(force) {
   const since = name => (cursors[name] ? new Date(new Date(cursors[name]).getTime() - OVERLAP_MS).toISOString() : null);
   // หากเคอร์เซอร์ยังอยู่แต่ตารางสินค้าในเครื่องว่าง/ไม่มีรุ่นสินค้า (เช่น PWA มีฐานข้อมูลในเครื่องคนละชุดกับ Safari) ต้องดึงแค็ตตาล็อกเต็มใหม่ ห้ามเชื่อเคอร์เซอร์อย่างเดียว
   const hasLocalCatalog = state.products.length > 0 && state.products.some(product => (product.variants || []).length > 0);
-  const catalogFull = force || !cursors.products || !hasLocalCatalog;
+  const catalogFull = force || !cursors.products || !cursors.variants || !hasLocalCatalog;
   const customersFull = !cursors.customers;
 
-  const [cats, supps, allProductRows, allCustomerRows, deletedProductRows, groupRows, groupItemRows] = await Promise.all([
+  const [cats, supps, allProductRows, variantRows, allCustomerRows, deletedProductRows, groupRows, groupItemRows] = await Promise.all([
     fetchAll(client, 'categories'),
     fetchAll(client, 'suppliers'),
     fetchAll(client, 'products', { since: catalogFull ? null : since('products') }),
+    fetchAll(client, 'product_variants', { since: catalogFull ? null : since('variants') }),
     fetchAll(client, 'customers', { since: customersFull ? null : since('customers') }),
     fetchAll(client, 'product_deletions', { orders: ['product_id'], since: catalogFull || !cursors.productDeletions ? null : since('productDeletions') }),
     fetchAll(client, 'product_groups'),
     fetchAll(client, 'product_group_items', { orders:['group_id','product_id'] })
   ]);
+
+  // Refuse an incomplete catalog snapshot. A successful products query with
+  // no variants is not a valid snapshot; leave local data and pull cursors intact.
+  if (catalogFull && allProductRows.length > 0 && variantRows.length === 0) {
+    throw new Error('ดึงข้อมูลสินค้าได้ แต่ไม่พบรุ่น/หน่วยสินค้า จึงยกเลิกการอัปเดตเพื่อรักษาข้อมูลเดิม');
+  }
+  const productIdsInSnapshot = new Set(allProductRows.map(row => row.id));
+  if (catalogFull && variantRows.some(row => !productIdsInSnapshot.has(row.product_id))) {
+    throw new Error('ข้อมูลรุ่นสินค้าที่ได้รับไม่ตรงกับรายการสินค้า จึงยกเลิกการอัปเดตเพื่อรักษาข้อมูลเดิม');
+  }
 
   const deletedProductIds = new Set(deletedProductRows.map(row => row.product_id));
   // หน้าต่างเหลื่อม 2 นาทีทำให้ได้แถวที่เรามีอยู่แล้วกลับมาซ้ำ: ข้ามแถวที่ updated_at ตรงกับที่ถืออยู่ ไม่ต้องดึงลูก/เขียนซ้ำ
@@ -259,27 +276,43 @@ async function doPull(force) {
   const heldCustomers = new Map(state.customers.map(c => [c.id, c]));
   const customerRows = customersFull ? allCustomerRows : allCustomerRows.filter(c => heldCustomers.get(c.id)?.serverUpdatedAt !== c.updated_at);
 
-  // โครงสร้าง Direct Product: ดึงหมวดหมู่ที่ผูกและหน่วยย่อยตาม product_id โดยตรง
+  // ตารางลูกของสินค้าที่เปลี่ยน (รุ่น, หมวดหมู่ที่ผูก, หน่วยย่อย) ดึงใหม่ทั้งชุดแล้วแทนที่ของเดิม
+  // ทำให้ไม่ต้องมีตารางบันทึกการลบ เพราะ products.updated_at จะขยับทุกครั้งที่ลูกของมันเปลี่ยน
   const changedIds = new Set(productRows.map(p => p.id));
-  let links = [], fractions = [];
+  let childVariants = [], links = [], fractions = [];
   if (catalogFull) {
+    childVariants = variantRows;
     [links, fractions] = await Promise.all([
       fetchAll(client, 'product_categories', { orders: ['product_id', 'category_id'] }),
       fetchAll(client, 'product_fractions')
     ]);
   } else if (changedIds.size > BULK_THRESHOLD) {
-    const [allLinks, allFractions] = await Promise.all([
+    const [allVariants, allLinks, allFractions] = await Promise.all([
+      fetchAll(client, 'product_variants'),
       fetchAll(client, 'product_categories', { orders: ['product_id', 'category_id'] }),
       fetchAll(client, 'product_fractions')
     ]);
+    childVariants = allVariants.filter(v => changedIds.has(v.product_id));
     links = allLinks.filter(l => changedIds.has(l.product_id));
-    fractions = allFractions.filter(f => changedIds.has(f.product_id));
+    const variantIds = new Set(childVariants.map(v => v.id));
+    fractions = allFractions.filter(f => variantIds.has(f.variant_id));
   } else if (changedIds.size) {
     const ids = [...changedIds];
-    [links, fractions] = await Promise.all([
-      fetchByIds(client, 'product_categories', 'product_id', ids, ['product_id', 'category_id']),
-      fetchByIds(client, 'product_fractions', 'product_id', ids)
+    [childVariants, links] = await Promise.all([
+      fetchByIds(client, 'product_variants', 'product_id', ids),
+      fetchByIds(client, 'product_categories', 'product_id', ids, ['product_id', 'category_id'])
     ]);
+    fractions = childVariants.length ? await fetchByIds(client, 'product_fractions', 'variant_id', childVariants.map(v => v.id)) : [];
+  }
+
+  // รุ่นสินค้าที่เปลี่ยนเดี่ยว ๆ (เช่น สต็อกถูกตัดจากเครื่องอื่น) โดยตัวสินค้าไม่เปลี่ยน
+  const heldVariants = new Map();
+  for (const product of state.products) for (const variant of product.variants || []) heldVariants.set(variant.id, variant);
+  const variantOnly = catalogFull ? [] : variantRows.filter(v => !changedIds.has(v.product_id) && heldVariants.get(v.id)?.updatedAt !== v.updated_at);
+  let extraFractions = [];
+  if (variantOnly.length) {
+    // ต้องดึงหน่วยย่อยของรุ่นที่เปลี่ยนด้วย เพื่อให้ snapshot ฝั่งเซิร์ฟเวอร์ครบถ้วน
+    extraFractions = await fetchByIds(client, 'product_fractions', 'variant_id', variantOnly.map(v => v.id));
   }
 
   const pend = pendingFromQueue(await queueList());
@@ -288,7 +321,8 @@ async function doPull(force) {
   const linksBy = new Map();
   for (const [productId, rows] of groupBy(links, 'product_id')) linksBy.set(productId, rows.map(l => l.category_id));
   const fractionsBy = new Map();
-  for (const [productId, rows] of groupBy(fractions, 'product_id')) fractionsBy.set(productId, mapFractions(rows));
+  for (const [variantId, rows] of groupBy([...fractions, ...extraFractions], 'variant_id')) fractionsBy.set(variantId, mapFractions(rows));
+  const variantsBy = groupBy(childVariants, 'product_id');
 
   const indexById = new Map(state.products.map((p, i) => [p.id, i]));
   const touchedProducts = new Map();
@@ -307,26 +341,10 @@ async function doPull(force) {
       id: p.id, code: p.sku || '', name: p.name,
       imageUrl: localImage, imageLocalData: localImage, imageRemoteUrl: '', imageRemoved: false,
       minStockAlert: Number(p.min_stock_alert || 0), active: p.is_active !== false, categoryIds: linksBy.get(p.id) || [], tags: Array.isArray(p.tags) ? p.tags : [],
-      variants: (() => {
-        const localPrimary = local?.variants?.[0];
-        const variantId = localPrimary?.id || p.id;
-        const stockPending = pend.stock.has(p.id) || pend.stock.has(variantId);
-        const costPending = pend.cost.has(p.id) || pend.cost.has(variantId);
-        return [{
-          id: variantId,
-          name: localPrimary?.name || 'ปกติ',
-          barcode: p.barcode || '',
-          sku: p.sku || '',
-          price: Number(p.price || 0),
-          costPrice: costPending && localPrimary ? Number(localPrimary.costPrice) : Number(p.cost_price || 0),
-          stock: stockPending && localPrimary ? Number(localPrimary.stock) : Number(p.stock_quantity || 0),
-          openingStock: Number(p.stock_quantity || 0),
-          stockSeeded: !!p.stock_seeded,
-          active: p.is_active !== false && !pend.isDeleted('variant', variantId),
-          fractions: fractionsBy.get(p.id) || [],
-          updatedAt: p.updated_at
-        }];
-      })(),
+      variants: (variantsBy.get(p.id) || []).map(v => {
+        const mapped = mapVariant(v, localVariants.get(v.id), fractionsBy.get(v.id) || [], pend);
+        return pend.isDeleted('variant', v.id) ? { ...mapped, active: false } : mapped;
+      }),
       serverSynced: true, dirty: false, serverUpdatedAt: p.updated_at
     };
     remote.syncBase = productDef(remote);
@@ -344,7 +362,7 @@ async function doPull(force) {
       } else {
         const variants = remote.variants.map(rv => {
           const lv = localVariants.get(rv.id);
-          return lv ? { ...rv, ...lv, stock: (pend.stock.has(rv.id) || pend.stock.has(p.id)) ? lv.stock : rv.stock, openingStock: rv.openingStock, stockSeeded: rv.stockSeeded, updatedAt:rv.updatedAt } : rv;
+          return lv ? { ...rv, ...lv, stock: pend.stock.has(rv.id) ? lv.stock : rv.stock, openingStock: rv.openingStock, stockSeeded: rv.stockSeeded, updatedAt:rv.updatedAt } : rv;
         });
         for (const lv of local.variants || []) if (!remote.variants.some(rv => rv.id === lv.id)) variants.push(lv);
         merged = { ...remote, ...local, variants };
@@ -353,6 +371,38 @@ async function doPull(force) {
     if (indexById.has(p.id)) state.products[indexById.get(p.id)] = merged;
     else { indexById.set(p.id, state.products.push(merged) - 1); }
     touchedProducts.set(p.id, merged);
+  }
+
+  // ปรับเฉพาะรุ่นที่เปลี่ยน (สต็อก ราคา ทุน) ในสินค้าที่มีอยู่แล้ว
+  const extraFractionsBy = groupBy(extraFractions, 'variant_id');
+  for (const v of variantOnly) {
+    const local = state.products[indexById.get(v.product_id)];
+    if (!local) continue;
+    const at = (local.variants || []).findIndex(x => x.id === v.id);
+    if (at < 0) {
+      local.variants = [...(local.variants || []), mapVariant(v, null, mapFractions(extraFractionsBy.get(v.id) || []), pend)];
+    } else {
+      const lv = local.variants[at];
+      const rv = mapVariant(v, lv, mapFractions(extraFractionsBy.get(v.id) || []), pend);
+      const definitionFields = ['name','barcode','sku','price','costPrice','active'];
+      const definitionChanged = definitionFields.some(field => String(lv[field] ?? '') !== String(rv[field] ?? '')) ||
+        JSON.stringify((lv.fractions || []).map(f => [f.id,f.name,f.ratio,f.price,f.barcode])) !== JSON.stringify((rv.fractions || []).map(f => [f.id,f.name,f.ratio,f.price,f.barcode]));
+      const candidate = { ...local, variants: local.variants.map(item => item.id === v.id ? rv : item) };
+      const clash = local.syncBase ? productConflict(local.syncBase, local, candidate) : definitionChanged;
+      if (local.dirty && clash) {
+        const remoteSnapshot = { ...local, variants: local.variants.map(item => item.id === v.id ? rv : item), dirty:false, serverSynced:true };
+        local.syncConflict = {
+          kind:'variant', detectedAt:Date.now(), localServerUpdatedAt:lv.updatedAt || null,
+          remoteServerUpdatedAt:v.updated_at, remote:remoteSnapshot
+        };
+      } else {
+        local.variants[at] = local.dirty
+          ? { ...rv, ...lv, stock: pend.stock.has(v.id) ? lv.stock : rv.stock, openingStock: rv.openingStock, stockSeeded: rv.stockSeeded, updatedAt:rv.updatedAt }
+          : rv;
+        if (!local.dirty) local.syncBase = productDef(local);
+      }
+    }
+    touchedProducts.set(local.id, local);
   }
 
   // ดึงเต็มครั้งแรก: เอาแถวที่เคยซิงก์แล้วแต่ไม่มีบนเซิร์ฟเวอร์ออก (เหมือนพฤติกรรมเดิม)
@@ -409,7 +459,7 @@ async function doPull(force) {
   }
 
   const next = { ...cursors };
-  for (const [key, rows] of [['products', allProductRows], ['customers', allCustomerRows], ['productDeletions', deletedProductRows]]) {
+  for (const [key, rows] of [['products', allProductRows], ['variants', variantRows], ['customers', allCustomerRows], ['productDeletions', deletedProductRows]]) {
     const latest = maxUpdated(rows);
     if (latest && (!next[key] || latest > next[key])) next[key] = latest;
   }

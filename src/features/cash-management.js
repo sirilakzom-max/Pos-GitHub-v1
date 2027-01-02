@@ -1,7 +1,7 @@
 // หน้าที่ไฟล์: จัดการรายการเงินสด
 import { captureState } from '../data/state-rollback.js';
 // บันทึกรายรับและรายจ่ายทั่วไป
-export function createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshHistoryIfVisible }) {
+export function createCashManagement({ modalForm, roundMoney, newId, state, commitOperationState, saveState, safeSync, refreshReportsIfVisible }) {
 async function addCashEntry() {
   modalForm('บันทึกรายรับ / รายจ่าย', `
     <label class="stack">ประเภทรายการ<select class="field" name="kind"><option value="INCOME">รายรับ</option><option value="EXPENSE">รายจ่าย</option></select></label>
@@ -14,7 +14,7 @@ async function addCashEntry() {
       const entry = { id, operationRef, type:kind, income:kind === 'INCOME' ? amount : 0, expense:kind === 'EXPENSE' ? amount : 0, description, createdAt:at, syncStatus:'pending' };
       state.cashEntries.unshift(entry);
       try { await commitOperationState({ type:'cash-entry', localId:id, args:{ p_type:kind, p_income:entry.income, p_expense:entry.expense, p_description:description, p_op_ref:operationRef, p_at:at } }, { cashEntries:[entry], meta:false }); } catch (error) { rollback(); throw error; }
-      await safeSync(); refreshHistoryIfVisible();
+      await safeSync(); refreshReportsIfVisible();
     });
 }
 

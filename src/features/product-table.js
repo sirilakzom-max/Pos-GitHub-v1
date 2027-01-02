@@ -1,14 +1,12 @@
 // หน้าที่ไฟล์: สร้างตารางสินค้า
 // ตารางสินค้าแบบแก้ในช่องได้: สร้าง HTML ของแต่ละช่อง และตรวจ/บันทึกค่าที่แก้ (ไม่แตะ DOM)
 import { validateUniqueSku, validateUniqueBarcode, validateCategoryIds } from './product-validation.js';
-import { parseName } from './product-similar.js';
 
 export const TABLE_COLUMNS = [
   { id:'image', label:'รูป' },
   { id:'code', label:'รหัส' },
   { id:'name', label:'ชื่อสินค้า' },
-  { id:'variant', label:'รุ่น' },
-  { id:'size', label:'ขนาด' },
+  { id:'variant', label:'รุ่น/ขนาด' },
   { id:'barcode', label:'บาร์โค้ด' },
   { id:'price', label:'ราคาขาย' },
   { id:'cost', label:'ราคาทุน' },
@@ -43,16 +41,6 @@ export function cellHtml(column, { product, variant }, { esc, categories, catego
   if (column === 'code') return input('code', product.code);
   if (column === 'name') return input('name', product.name);
   if (column === 'variant') return input('variant', variant.name);
-  if (column === 'size') {
-    const fromProduct = parseName(product.name).size;
-    let variantText = String(variant.name || '').trim();
-    if (variantText.toLocaleLowerCase('th').startsWith(String(product.name || '').toLocaleLowerCase('th'))) {
-      variantText = variantText.slice(String(product.name || '').length).replace(/^\\s*[-–:]?\\s*/, '');
-    }
-    variantText = variantText.replace(/\\s*[-–:]\\s*ปกติ$/i, '').trim();
-    const fromVariant = parseName(`x ${variantText}`).size || (variantText && variantText !== 'ปกติ' ? variantText : '');
-    return `<span>${esc(fromProduct || fromVariant || (variant.name === 'ปกติ' ? 'ปกติ' : variant.name))}</span>`;
-  }
   if (column === 'barcode') return input('barcode', variant.barcode);
   if (column === 'price') return number('price', variant.price);
   if (column === 'cost') return number('cost', variant.costPrice);

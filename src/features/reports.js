@@ -46,16 +46,6 @@ export function createReportsFeature({ $, esc, money, todayKey, state, queueList
     renderHistory();
   }
 
-  async function refreshHistory() {
-    if (!navigator.onLine) return;
-    const client = await getSupabase();
-    const { data, error } = await client.from('bills').select(historySelect).order('created_at', { ascending:false }).limit(historyPageSize);
-    if (error) throw error;
-    await applyFirstHistoryPage(data || []);
-  }
-
-  const hasMoreHistory = () => historyHasMore && navigator.onLine;
-
   async function renderReports() {
     const requestId = ++reportRequest;
     const { from, to } = reportRange();
@@ -116,5 +106,5 @@ export function createReportsFeature({ $, esc, money, todayKey, state, queueList
     renderHistory();
   }
 
-  return { renderReports, renderHistory, loadMoreHistory, refreshIfVisible, refreshHistory, hasMoreHistory };
+  return { renderReports, renderHistory, loadMoreHistory, refreshIfVisible };
 }

@@ -1,7 +1,7 @@
 // หน้าที่ไฟล์: จัดการการจ่ายเงินให้ผู้จำหน่าย
 import { captureState } from '../data/state-rollback.js';
 // จ่ายชำระเจ้าหนี้ผู้จำหน่าย (Accounts Payable)
-export function createSupplierPayments({ state, promptPaymentMethod = () => prompt('วิธีชำระ: CASH หรือ TRANSFER', 'CASH'), newId, commitOperationState, saveState, safeSync, refreshHistoryIfVisible, renderPurchasing }) {
+export function createSupplierPayments({ state, promptPaymentMethod = () => prompt('วิธีชำระ: CASH หรือ TRANSFER', 'CASH'), newId, commitOperationState, saveState, safeSync, refreshReportsIfVisible, renderPurchasing }) {
 async function payPayable(payableId) {
   const payable = state.payables.find(row => row.id === payableId);
   if (!payable || payable.status !== 'UNPAID') return;
@@ -17,7 +17,7 @@ async function payPayable(payableId) {
   try { await commitOperationState({ type:'pay-payable', localId, args:{ p_payable_id:payableId, p_op_ref:opRef, p_payment_method:method, p_at:at } }, { cashEntries:[entry], payables:[payable], meta:false }); } catch (error) { rollback(); throw error; }
   await safeSync();
   if (navigator.onLine) await renderPurchasing();
-  refreshHistoryIfVisible();
+  refreshReportsIfVisible();
 }
 
 

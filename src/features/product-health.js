@@ -78,6 +78,14 @@ export const TYPE_LABELS = {
   'product-code-duplicate': 'รหัสสินค้าซ้ำ', 'fraction-name-duplicate': 'หน่วยย่อยซ้ำ', 'variant-stock': 'สต็อกผิด'
 };
 
+export function findingsToCsv(findings) {
+  // กันสูตรใน Excel: ค่าที่ขึ้นต้นด้วย = + - @ ถูกเติม ' นำหน้า
+  const cell = value => { const text = String(value ?? ''); return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`; };
+  const rows = [['ระดับ', 'ประเภท', 'สินค้า', 'รายละเอียด', 'รหัสภายใน'],
+    ...findings.map(f => [severityOf(f.type) === 'error' ? 'ผิดพลาด' : 'ควรตรวจ', TYPE_LABELS[f.type] || f.type, f.productName, f.detail, f.productId])];
+  return '\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n');
+}
+
 // แยกสินค้าที่จะนำเข้าซึ่งชื่อซ้ำกับของเดิมออก กันการนำเข้าไฟล์เดิมสองรอบ
 export function splitExistingNames(imported, existing) {
   const known = new Set(existing.map(p => normalizeName(p.name)).filter(Boolean));

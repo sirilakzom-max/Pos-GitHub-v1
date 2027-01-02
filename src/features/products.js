@@ -28,7 +28,7 @@ export function createProducts({
   const picked = new Set();
   let pageIds = [], filteredIds = [];
   const columnStorageKey = 'smart-pos-product-columns-v106';
-  const defaultColumns = ['image','name','size','price','stock','status'];
+  const defaultColumns = ['image','name','variant','price','stock','status'];
   const savedColumns = localStorage.getItem(columnStorageKey);
   const parsedColumns = savedColumns?.split(',').filter(id => PRODUCT_COLUMNS.some(column => column.id === id)) || [];
   let visibleColumns = new Set(parsedColumns.length ? parsedColumns : defaultColumns);
@@ -74,8 +74,6 @@ export function createProducts({
   }
 
   function renderProducts() {
-    // หน้าที่ซ่อนอยู่ไม่ต้องวาด: openPage จะวาดใหม่เมื่อเปิดหน้า
-    if ($('page-products')?.classList.contains?.('active') === false) return;
     renderProductFilterOptions();
     renderProductTableHead();
     const query = ($('product-filter').value || '').trim().toLocaleLowerCase('th');

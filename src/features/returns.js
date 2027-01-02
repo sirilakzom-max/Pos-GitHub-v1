@@ -2,7 +2,7 @@
 import { requirePin } from './pin.js';
 import { captureState } from '../data/state-rollback.js';
 // คืนสินค้าและคืนเงินจากบิลขาย
-export function createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, historyFeature, renderSaleProducts, safeSync, refreshFromServer, refreshHistoryIfVisible, money }) {
+export function createReturns({ state, modalForm, esc, todayKey, getDeviceId, commitOperationState, saveState, reportsFeature, renderSaleProducts, safeSync, refreshFromServer, refreshReportsIfVisible, money }) {
 async function returnBill(billId) {
   const bill = state.salesHistory.find(row => row.id === billId);
   if (!bill) return;
@@ -43,10 +43,10 @@ async function returnBill(billId) {
     try {
       await commitOperationState({ type:'return', args }, { products:[...touchedProducts.values()], salesHistory:[bill] });
     } catch (error) { rollback(); throw error; }
-    historyFeature.renderHistory(); renderSaleProducts();
+    reportsFeature.renderHistory(); renderSaleProducts();
     await safeSync();
     if (bill.payment_method === 'CREDIT') await refreshFromServer({ throttleMs:0 });
-    refreshHistoryIfVisible();
+    refreshReportsIfVisible();
     const how = bill.payment_method === 'CASH' ? 'คืนเงินสดให้ลูกค้า' : bill.payment_method === 'TRANSFER' ? 'โอนคืนลูกค้า' : 'ลดหนี้ลูกค้า (ส่วนที่เกินหนี้คืนเป็นเงินสด)';
     alert(`บันทึกการคืนสินค้าแล้ว · ${how} ${money(netReturn)}`);
   });

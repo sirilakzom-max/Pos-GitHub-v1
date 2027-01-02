@@ -1,7 +1,7 @@
 // หน้าที่ไฟล์: จัดการตะกร้าขาย
 // ตะกร้าสินค้า
-// รับสิ่งที่ต้องใช้ผ่านพารามิเตอร์ (dependency injection) ไม่อ้างตัวแปรของ app.js โดยตรง
 import { isValidPromptPayId, promptPaySvg } from '../services/promptpay.js';
+// รับสิ่งที่ต้องใช้ผ่านพารามิเตอร์ (dependency injection) ไม่อ้างตัวแปรของ app.js โดยตรง
 export function createCart({ $, cartTotals, esc, money, playSoundEffect, saveState, state, validateCartQuantity, notify }) {
 function animateCart() { const button = $('cart-fab'); button.classList.remove('pop'); void button.offsetWidth; button.classList.add('pop'); }
 
@@ -57,18 +57,12 @@ function updatePaymentFields() {
   $('cash-received-wrap').classList.toggle('hidden', method !== 'CASH');
   const total = cartTotals(Math.max(0, Number($('cart-discount').value) || 0)).total;
   const received = Number($('cash-received').value || 0);
-  $('cash-change').textContent = `เงินทอน ${money(Math.max(0, received - total))}`;
-  renderPromptPay(method, total);
-}
-
-function renderPromptPay(method, total) {
   const box = $('promptpay-qr');
-  const show = method === 'TRANSFER' && total > 0;
-  box.classList.toggle('hidden', !show);
-  if (!show) { box.innerHTML = ''; return; }
-  box.innerHTML = isValidPromptPayId(state.promptPayId)
-    ? `${promptPaySvg(state.promptPayId, total)}<b>สแกนจ่าย ${money(total)}</b><div class="muted">พร้อมเพย์ ${esc(state.promptPayId)} · ตรวจเงินเข้าก่อนกดบันทึก</div>`
-    : '<div class="notice error">ยังไม่ได้ตั้งหมายเลขพร้อมเพย์ที่ถูกต้อง (ตั้งค่า → ข้อมูลร้าน)</div>';
+  box.classList.toggle('hidden', method !== 'TRANSFER' || !(total > 0));
+  if (method === 'TRANSFER' && total > 0) box.innerHTML = isValidPromptPayId(state.promptPayId)
+    ? `<div style="max-width:240px;margin:auto;background:#fff">${promptPaySvg(state.promptPayId, total)}</div><div>พร้อมเพย์ ${esc(state.promptPayId)} · ${money(total)}<br>ตรวจยอดเข้าบัญชีก่อนกดบันทึก</div>`
+    : 'ยังไม่ได้ตั้งเลขพร้อมเพย์ที่ถูกต้องในหน้าตั้งค่า';
+  $('cash-change').textContent = `เงินทอน ${money(Math.max(0, received - total))}`;
 }
 
   return { animateCart, showCart, renderCart, updatePaymentFields };

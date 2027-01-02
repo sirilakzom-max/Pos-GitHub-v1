@@ -1,123 +1,89 @@
-// หน้าที่ไฟล์: สำรองและกู้คืนข้อมูลในเครื่อง (ไฟล์เดียว)
-import { TABLES, openDatabase, idbWrite, queueList } from '../data/idb.js';
-import { readGroups, writeGroups, groupsDirty, readGroupBase } from '../services/group-store.js';
+// หน้าที่ไฟล์: ควบคุมการสำรองและกู้คืนข้อมูล
 import { requirePin } from './pin.js';
-
-const FORMAT = 'SMART-POS-BACKUP';
-const VERSION = 2;
-const STORES = ['meta', ...Object.keys(TABLES), 'queue', 'images'];
-
-// JSON เก็บ Blob ไม่ได้ (รูปสินค้า, รูปใบส่งของในคิว) จึงแปลงเป็น base64
-async function encode(value) {
-  if (value instanceof Blob) {
-    const bytes = new Uint8Array(await value.arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    return { __blob: btoa(binary), type: value.type, name: value.name };
-  }
-  if (Array.isArray(value)) return Promise.all(value.map(encode));
-  if (value && typeof value === 'object') {
-    const out = {};
-    for (const [k, v] of Object.entries(value)) out[k] = await encode(v);
-    return out;
-  }
-  return value;
+import { backupParts, joinBackupParts } from './backup-stream.js';
+import { captureState } from '../data/state-rollback.js';
+// สำรองและกู้คืนข้อมูล
+// รับสิ่งที่ต้องใช้ผ่านพารามิเตอร์ (dependency injection) ไม่อ้างตัวแปรของ app.js โดยตรง
+export function createBackup({ $, TABLES, bumpDataVersion, getProductGroups, pauseSync, productManagement, queueList, refreshReportsIfVisible, renderCart, renderCategories, renderCustomers, renderSettings, renderSaleProducts, restoreStateAndQueue, safeSync, saveProductGroups, state, todayKey, confirmOwner = requirePin }) {
+let backupBusy = false;
+let session = null;
+let ready = null;
+function saveReadyBackup() {
+  if (!ready) return;
+  const url = URL.createObjectURL(ready.file);
+  const link = document.createElement('a');
+  link.href = url; link.download = ready.name;
+  document.body.appendChild(link); link.click(); link.remove();
+  const last = ready.last; ready = null;
+  setTimeout(() => URL.revokeObjectURL(url), 600000);
+  const button = $('backup-data');
+  if (last) { session = null; if (button) button.textContent = 'สำรองข้อมูล'; }
+  else if (button) button.textContent = 'เตรียมส่วนถัดไป';
 }
-
-function revive(_key, value) {
-  if (!value || typeof value.__blob !== 'string') return value;
-  const bytes = Uint8Array.from(atob(value.__blob), c => c.charCodeAt(0));
-  return value.name ? new File([bytes], value.name, { type: value.type }) : new Blob([bytes], { type: value.type });
-}
-
-// อ่านทุกตารางในทรานแซกชันเดียว ข้อมูลจึงตรงกัน ณ เวลาเดียว
-async function readStores() {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORES, 'readonly');
-    const requests = STORES.map(name => [name, tx.objectStore(name).getAllKeys(), tx.objectStore(name).getAll()]);
-    tx.oncomplete = () => resolve(Object.fromEntries(requests.map(([name, keys, values]) =>
-      [name, name === 'meta' || name === 'images' ? keys.result.map((k, i) => [k, values.result[i]]) : values.result])));
-    tx.onerror = tx.onabort = () => reject(tx.error || new Error('อ่านข้อมูลในเครื่องไม่สำเร็จ'));
-  });
-}
-
-export async function createBackupFile() {
-  const stores = await readStores();
-  stores.meta = stores.meta.filter(([key]) => key !== 'ownerPinHash');
-  const groups = { rows: readGroups(), base: readGroupBase(), dirty: groupsDirty() };
-  // ต่อทีละแถว เพื่อไม่ต้องสร้างข้อความก้อนใหญ่ก้อนเดียว
-  const parts = [`{"format":"${FORMAT}","version":${VERSION},"groups":${JSON.stringify(groups)},"stores":{`];
-  for (const [i, name] of STORES.entries()) {
-    parts.push(`${i ? ',' : ''}"${name}":[`);
-    for (const [j, row] of stores[name].entries()) parts.push((j ? ',' : '') + JSON.stringify(await encode(row)));
-    parts.push(']');
-  }
-  parts.push('}}');
-  return new Blob(parts, { type: 'application/json' });
-}
-
-export function parseBackup(text) {
-  let data;
-  try { data = JSON.parse(text, revive); }
-  catch { throw new Error('ไฟล์สำรองเสียหายหรือไม่ครบ'); }
-  if (data?.format !== FORMAT || data.version !== VERSION || !STORES.every(name => Array.isArray(data.stores?.[name])))
-    throw new Error('ไฟล์นี้ไม่ใช่ไฟล์สำรอง SMART-POS รุ่นที่รองรับ');
-  return data;
-}
-
-// เขียนทุกตารางในทรานแซกชันเดียว: สำเร็จทั้งหมดหรือไม่เปลี่ยนอะไรเลย
-export async function applyBackup(data, { ownerId, ownerPinHash }) {
-  const meta = Object.fromEntries(data.stores.meta);
-  if (ownerId && meta.ownerId && meta.ownerId !== ownerId) throw new Error('ไฟล์สำรองนี้เป็นของร้านอื่น');
-  Object.assign(meta, { ownerId: ownerId || meta.ownerId, ownerPinHash, syncPaused: true, pullCursors: {}, lastPulledAt: null, reportCache: null });
-  await idbWrite(STORES.map(store => {
-    const rows = data.stores[store];
-    if (store === 'meta') return { store, clear: true, entries: meta };
-    if (store === 'images') return { store, clear: true, entries: Object.fromEntries(rows) };
-    // ไม่ส่งคำสั่งลบเก่าซ้ำขึ้นเซิร์ฟเวอร์
-    return { store, clear: true, put: store === 'queue' ? rows.filter(r => r.type !== 'delete-entity') : rows };
-  }));
-  if (data.groups) writeGroups(data.groups.rows || [], { base: data.groups.base, dirty: data.groups.dirty });
-}
-
-export function createBackup({ $, state, pauseSync, todayKey, confirmOwner = requirePin, listQueue = queueList, apply = applyBackup }) {
-  async function downloadBackup() {
-    const button = $('backup-data');
-    button.disabled = true;
-    button.textContent = 'กำลังสำรอง…';
-    try {
-      const url = URL.createObjectURL(await createBackupFile());
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `SMART-POS-${todayKey()}-${Date.now()}.json`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 600000);
-    } finally {
-      button.disabled = false;
-      button.textContent = 'สำรองข้อมูล';
+async function downloadBackup() {
+  if (backupBusy) return;
+  const button = $('backup-data');
+  if (ready) { saveReadyBackup(); return; }
+  backupBusy = true;
+  if (button) { button.disabled = true; button.textContent = 'กำลังเตรียมส่วนสำรอง…'; }
+  try {
+    if (!session) {
+      const queue = await queueList();
+      const payload = { format:'SMART-POS-BACKUP', version:100, exportedAt:new Date().toISOString(), state:{ ...state, ownerPinHash:'' }, productGroups:getProductGroups(), queue };
+      session = { index:0, id:todayKey() + '-' + Date.now(), iterator:backupParts(payload) };
     }
+    const result = await session.iterator.next();
+    if (result.done) throw new Error('ไม่พบส่วนสำรอง');
+    const part = result.value; session.index++;
+    ready = { file:part.file, last:part.last, name:`SMART-POS-${session.id}-part-${String(session.index).padStart(6,'0')}${part.last ? '-end' : ''}.part` };
+    if (button) button.textContent = `ดาวน์โหลดส่วน ${session.index}${part.last ? ' (สุดท้าย)' : ''}`;
+  } catch (error) {
+    session = null; ready = null;
+    if (button) button.textContent = 'สำรองข้อมูล';
+    throw error;
+  } finally { backupBusy = false; if (button) button.disabled = false; }
+}
+async function restoreBackup(file) {
+  const input = await joinBackupParts(Array.isArray(file) ? file : [file]);
+  const backup = JSON.parse(await input.text());
+  if (backup?.format !== 'SMART-POS-BACKUP' || !backup.state || !Array.isArray(backup.state.products) || !Array.isArray(backup.state.categories)) throw new Error('ไฟล์สำรองไม่ใช่รูปแบบ SMART-POS ที่รองรับ');
+  if (!confirm('กู้คืนข้อมูลจากไฟล์นี้หรือไม่? ข้อมูลปัจจุบันในเครื่องจะถูกแทนที่ แต่ข้อมูลบน Supabase จะไม่ถูกลบ')) return;
+  if (state.ownerPinHash && !await confirmOwner(state, 'กู้คืนข้อมูล')) return;
+  const wasSyncPaused = state.syncPaused === true;
+  if (pauseSync) await pauseSync();
+  else state.syncPaused = true;
+  if ((await queueList()).length) {
+    state.syncPaused = wasSyncPaused;
+    throw new Error('มีรายการค้างซิงก์ในอุปกรณ์นี้ กรุณาซิงก์ให้เสร็จก่อนกู้คืนข้อมูล');
   }
-
-  // คืน true เมื่อกู้คืนสำเร็จ (ผู้เรียกต้องโหลดหน้าใหม่)
-  async function restoreBackup(file) {
-    const data = parseBackup(await file.text());
-    const refusePending = async () => {
-      if ((await listQueue()).length) throw new Error('มีรายการค้างซิงก์ในเครื่องนี้ กรุณาซิงก์ให้เสร็จก่อนกู้คืน');
-    };
-    await refusePending();
-    if (!confirm('กู้คืนจากไฟล์นี้หรือไม่? ข้อมูลในเครื่องจะถูกแทนที่ ข้อมูลบน Supabase ยังไม่ถูกแก้ไข')) return false;
-    if (state.ownerPinHash && !await confirmOwner(state, 'กู้คืนข้อมูล')) return false;
-    const wasPaused = state.syncPaused;
-    await pauseSync();
-    try {
-      await refusePending();
-      await apply(data, state);
-    } catch (error) { state.syncPaused = wasPaused; throw error; }
-    return true;
-  }
+  const currentOwnerId = state.ownerId;
+  const restored = structuredClone(backup.state);
+  const rollback = captureState(state);
+  const rollbackPin = state.ownerPinHash;
+  Object.assign(state, restored);
+  state.ownerId = currentOwnerId || restored.ownerId;
+  state.ownerPinHash = rollbackPin;
+  state.syncPaused = true;
+  // Restore is local recovery, not an instruction to overwrite Supabase.
+  // Preserve sync and stock-seeding metadata from the backup; do not mark every
+  // record dirty or reset opening-stock flags simply because it was restored.
+  state.categories = (state.categories || []).map(c => ({ ...c }));
+  state.products = (state.products || []).map(p => ({ ...p, variants:(p.variants || []).map(v => ({ ...v })) }));
+  state.customers = (state.customers || []).map(c => ({ ...c }));
+  state.suppliers = (state.suppliers || []).map(s => ({ ...s }));
+  for (const name of Object.keys(TABLES)) state[name] ||= [];
+  state.cart ||= []; state.heldBills ||= []; state.pendingReturns ||= [];
+  state.pullCursors = {}; state.reportCache = null;
+  const restoredQueue = (Array.isArray(backup.queue) ? backup.queue : []).filter(item => item.type !== 'delete-entity');
+  try { await restoreStateAndQueue(restoredQueue); }
+  catch (error) { rollback(); throw error; }
+  if (Array.isArray(backup.productGroups)) saveProductGroups(backup.productGroups);
+  bumpDataVersion();
+  renderCategories(); renderSaleProducts(); productManagement.renderProducts(); renderCustomers(); renderSettings(); renderCart(); refreshReportsIfVisible();
+  // Do not launch a bulk upload as a side effect of restoring a backup.
+  // The owner can inspect the restored data and explicitly sync afterward.
+  alert('กู้คืนข้อมูลในเครื่องแล้ว ข้อมูลบน Supabase ยังไม่ถูกแก้ไข กรุณาตรวจสอบข้อมูลก่อนสั่งซิงก์');
+}
 
   return { downloadBackup, restoreBackup };
 }
